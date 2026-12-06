@@ -9,3 +9,4 @@ coverage/
 .expo/
 .DS_Store
 .next/
+.data/
