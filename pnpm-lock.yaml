@@ -147,9 +147,15 @@ importers:
 
   packages/sync:
     devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@26.6.11)(lightningcss@1.27.0)(terser@5.51.4)
 
 packages:
 

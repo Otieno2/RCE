@@ -20,3 +20,22 @@ Test with 500 appliances and 5,000 events:
 
 ## Decision
 Pending spike results. Output of the spike replaces this section.
+
+## Progress (2026-12-06)
+The custom-outbox fallback is now implemented in this package as the reference
+against which PowerSync will be evaluated:
+
+- `OutboxSyncEngine` + `OutboxStore` (in-memory and durable JSON-file stores)
+- per-record states per spec 4.4: saved / syncing / synced / needs_attention
+- duplicate delivery is a no-op (accepted_noop maps to synced)
+- rejections land in the Needs attention queue with code + message and a
+  `resubmit()` fix-and-resubmit action; they are never retried automatically
+- transport failures defer with exponential backoff + full jitter (1 s base,
+  5 min cap) and retry on the next trigger
+- process-kill recovery is covered by a test that reloads the durable store
+  mid-flight
+- `snapshot()` provides the banner stats: unsynced count and age of the oldest
+
+Still open before the decision: airplane-mode soak with 500 appliances /
+5,000 events, duplicate-delivery soak at scale, initial-sync budget measurement,
+and the PowerSync adapter comparison behind the same `SyncClient` interface.
