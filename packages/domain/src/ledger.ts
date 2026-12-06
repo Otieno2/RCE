@@ -15,6 +15,7 @@ export const ledgerEventSchema = z.object({
   quantity_lbs: z.number().nonnegative().optional(),
   quantity_input: quantityInputSchema.optional(),
   payload: z.record(z.unknown()).default({}),
+  warnings: z.array(z.string()).default([]),
   amends_event_id: z.string().uuid().optional(),
   amendment_kind: z.enum(['correction', 'void']).optional(),
 });
@@ -29,10 +30,16 @@ export const chargeRevisionSchema = z.object({
 
 export const applianceSnapshotSchema = z.object({
   id: z.string().uuid(),
+  unique_description: z.string().optional(),
   appliance_type: z.enum(APPLIANCE_TYPES),
   subsector: z.string().optional(),
   refrigerant_code: z.string(),
   refrigerant_gwp_ar4: z.number().optional(),
+  manufacturer: z.string().optional(),
+  model: z.string().optional(),
+  serial: z.string().optional(),
+  location_note: z.string().optional(),
+  asset_tag: z.string().optional(),
   full_charge_lbs: z.number().positive(),
   full_charge_method: z.string(),
   leak_calc_method: z.enum(LEAK_CALC_METHODS),

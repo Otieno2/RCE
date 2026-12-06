@@ -1,7 +1,11 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@rce/domain": ["../domain/src/index.ts"],
+      "@rce/rules": ["../rules/src/index.ts"]
+    }
   },
   "include": ["src"]
 }
