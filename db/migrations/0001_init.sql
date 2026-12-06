@@ -196,6 +196,8 @@ create table leak_events (
   leak_locations text,
   status leak_event_status not null default 'repair_due',
   extension jsonb,
+  plan_due_on date, plan_date date,
+  completion_due_on date, relief_eligible_until date,
   closed_at timestamptz,
   ruleset_version_id uuid not null,
   version int not null default 1,

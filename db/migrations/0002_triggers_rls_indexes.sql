@@ -13,8 +13,13 @@ create trigger audit_log_append_only before update or delete on audit_log
   for each row execute function forbid_mutation();
 
 -- auth.uid() is provided by the auth provider (Supabase Auth). With an external
--- OIDC provider, set a request-scoped GUC (for example app.current_user) and
--- replace auth.uid() with a wrapper reading it.
+-- OIDC provider, set a request-scoped GUC (app.current_user) per connection or
+-- transaction; this wrapper reads it so the policies work without Supabase.
+create schema if not exists auth;
+create or replace function auth.uid() returns uuid language sql stable as $$
+  select nullif(current_setting('app.current_user', true), '')::uuid
+$$;
+
 create function auth_org_ids() returns uuid[] language sql stable as $$
   select coalesce(array_agg(org_id), '{}'::uuid[]) from memberships
   where user_id = auth.uid() and active
