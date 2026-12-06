@@ -6,7 +6,10 @@ export type AuthContext = {
   actingOrgId: string;
 };
 
-export type TokenVerifier = (authorizationHeader: string | undefined) => AuthContext;
+export type TokenVerifier = (
+  authorizationHeader: string | undefined,
+  actingOrgHeader?: string,
+) => AuthContext | Promise<AuthContext>;
 
 export class UnauthorizedError extends Error {
   constructor(message = 'missing or invalid credentials') {

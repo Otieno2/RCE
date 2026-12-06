@@ -36,7 +36,10 @@ export function buildApp(
     if (request.url === '/healthz') return;
     let ctx: AuthContext;
     try {
-      ctx = verifyToken(request.headers.authorization);
+      ctx = await verifyToken(
+        request.headers.authorization,
+        request.headers['x-acting-org'] as string | undefined,
+      );
     } catch (err) {
       if (err instanceof UnauthorizedError) {
         throw Object.assign(new Error(err.message), { statusCode: 401 });
