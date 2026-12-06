@@ -53,10 +53,31 @@ export type StoredAppliance = ApplianceSnapshot & {
 };
 
 export type ServiceRelationship = {
+  id: string;
   ownerOrgId: string;
   contractorOrgId: string;
   status: 'invited' | 'active' | 'ended';
   scopeSiteIds: string[] | null;
+  startedAt: string | null;
+  endedAt: string | null;
+};
+
+export type ReportRecord = {
+  id: string;
+  ownerOrgId: string;
+  siteId: string | null;
+  reportType: 'chronic_leak' | 'leak_repair_extension' | 'retrofit_retirement_extension' | 'relief_from_plan';
+  reportingYear: number;
+  status: 'draft' | 'needs_review' | 'approved' | 'exported' | 'submitted' | 'resubmit_needed' | 'void';
+  payload: unknown | null;
+  payloadHash: string | null;
+  exportFileId: string | null;
+  hawkSubmission: unknown | null;
+  rulesetSha256: string;
+  createdBy: string;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  createdAt: string;
 };
 
 export interface Repo {
@@ -108,6 +129,13 @@ export interface Repo {
   getRulesetForDate(dateIso: string): Promise<{ rules: Ruleset; sha256: string; version: string } | undefined>;
   listRefrigerants(): Promise<{ code: string; name: string; components: { code: string; pct: number }[] | null; gwpAr4: number | null }[]>;
   getRelationship(ownerOrgId: string, contractorOrgId: string): Promise<ServiceRelationship | undefined>;
+  insertReport(report: ReportRecord): Promise<void>;
+  getReport(reportId: string): Promise<ReportRecord | undefined>;
+  listReportsForOrg(orgId: string): Promise<ReportRecord[]>;
+  updateReport(reportId: string, patch: Partial<Omit<ReportRecord, 'id' | 'ownerOrgId' | 'createdAt'>>): Promise<void>;
+  insertRelationship(relationship: ServiceRelationship): Promise<void>;
+  getRelationshipById(relationshipId: string): Promise<ServiceRelationship | undefined>;
+  updateRelationship(relationshipId: string, patch: Partial<Pick<ServiceRelationship, 'status' | 'scopeSiteIds' | 'startedAt' | 'endedAt'>>): Promise<void>;
 }
 
 export async function resolveWriteAccess(

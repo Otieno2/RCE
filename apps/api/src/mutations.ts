@@ -226,6 +226,7 @@ export class MutationProcessor {
         ownerOrgId: site.ownerOrgId,
         siteId: appliance.site_id,
         uniqueDescription: appliance.unique_description,
+        unique_description: appliance.unique_description,
         appliance_type: appliance.appliance_type,
         subsector: appliance.subsector,
         refrigerant_code: appliance.refrigerant_code,

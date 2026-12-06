@@ -276,11 +276,13 @@ create table report_templates (
 create table compliance_reports (
   id uuid primary key,
   owner_org_id uuid not null,
+  site_id uuid references sites(id),
   report_type report_type not null,
   reporting_year int not null,
   status text not null check (status in
-    ('draft','ready_for_review','approved','exported','submitted','accepted','rejected')),
+    ('draft','needs_review','approved','exported','submitted','resubmit_needed','void')),
   payload jsonb,
+  payload_hash text,
   export_file_id uuid,
   ruleset_version_id uuid not null,
   created_by uuid references user_profiles(id),

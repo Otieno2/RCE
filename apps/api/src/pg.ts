@@ -3,6 +3,7 @@ import postgres from 'postgres';
 import type { LedgerEvent, Ruleset } from '@rce/domain';
 import type {
   Organization,
+  ReportRecord,
   Repo,
   ServiceRelationship,
   Site,
@@ -596,14 +597,211 @@ export class PostgresRepo implements Repo {
   }
 
   async getRelationship(ownerOrgId: string, contractorOrgId: string): Promise<ServiceRelationship | undefined> {
-    const rows = await this.sql<ServiceRelationship[]>`
-      select owner_org_id as "ownerOrgId", contractor_org_id as "contractorOrgId",
-             status::text as status, scope_site_ids as "scopeSiteIds"
+    const rows = await this.sql<{
+      id: string;
+      ownerOrgId: string;
+      contractorOrgId: string;
+      status: string;
+      scopeSiteIds: string[] | null;
+      started_at: Date | null;
+      ended_at: Date | null;
+    }[]>`
+      select id, owner_org_id as "ownerOrgId", contractor_org_id as "contractorOrgId",
+             status::text as status, scope_site_ids as "scopeSiteIds",
+             started_at, ended_at
       from service_relationships
       where owner_org_id = ${ownerOrgId} and contractor_org_id = ${contractorOrgId}
       order by created_at desc
       limit 1
     `;
-    return rows[0];
+    const row = rows[0];
+    if (!row) return undefined;
+    return {
+      id: row.id,
+      ownerOrgId: row.ownerOrgId,
+      contractorOrgId: row.contractorOrgId,
+      status: row.status as ServiceRelationship['status'],
+      scopeSiteIds: row.scopeSiteIds,
+      startedAt: row.started_at?.toISOString() ?? null,
+      endedAt: row.ended_at?.toISOString() ?? null,
+    };
+  }
+
+  async insertReport(report: ReportRecord): Promise<void> {
+    await this.sql`
+      insert into compliance_reports (
+        id, owner_org_id, site_id, report_type, reporting_year, status, payload,
+        payload_hash, export_file_id, hawk_submission, ruleset_version_id,
+        created_by, approved_by, approved_at
+      ) values (
+        ${report.id}, ${report.ownerOrgId}, ${report.siteId},
+        ${report.reportType}::report_type, ${report.reportingYear}, ${report.status},
+        ${report.payload === null ? null : this.sql.json(JSON.parse(JSON.stringify(report.payload)))},
+        ${report.payloadHash}, ${report.exportFileId},
+        ${report.hawkSubmission === null || report.hawkSubmission === undefined
+          ? null
+          : this.sql.json(JSON.parse(JSON.stringify(report.hawkSubmission)))},
+        ${await this.activeRulesetId()}, ${report.createdBy},
+        ${report.approvedBy}, ${report.approvedAt}
+      )
+    `;
+  }
+
+  async getReport(reportId: string): Promise<ReportRecord | undefined> {
+    const rows = await this.sql<{
+      id: string;
+      owner_org_id: string;
+      site_id: string | null;
+      report_type: string;
+      reporting_year: number;
+      status: string;
+      payload: unknown;
+      payload_hash: string | null;
+      export_file_id: string | null;
+      hawk_submission: unknown;
+      ruleset_version_id: string;
+      created_by: string;
+      approved_by: string | null;
+      approved_at: Date | null;
+      created_at: Date;
+    }[]>`
+      select id, owner_org_id, site_id, report_type::text as report_type,
+             reporting_year, status, payload, payload_hash, export_file_id,
+             hawk_submission, ruleset_version_id, created_by, approved_by,
+             approved_at, created_at
+      from compliance_reports where id = ${reportId}
+    `;
+    const row = rows[0];
+    if (!row) return undefined;
+    return {
+      id: row.id,
+      ownerOrgId: row.owner_org_id,
+      siteId: row.site_id,
+      reportType: row.report_type as ReportRecord['reportType'],
+      reportingYear: row.reporting_year,
+      status: row.status as ReportRecord['status'],
+      payload: row.payload ?? null,
+      payloadHash: row.payload_hash,
+      exportFileId: row.export_file_id,
+      hawkSubmission: row.hawk_submission ?? null,
+      rulesetSha256: row.ruleset_version_id,
+      createdBy: row.created_by,
+      approvedBy: row.approved_by,
+      approvedAt: row.approved_at?.toISOString() ?? null,
+      createdAt: row.created_at.toISOString(),
+    };
+  }
+
+  async listReportsForOrg(orgId: string): Promise<ReportRecord[]> {
+    const rows = await this.sql<{ id: string }[]>`
+      select id from compliance_reports where owner_org_id = ${orgId} order by created_at desc
+    `;
+    const out: ReportRecord[] = [];
+    for (const row of rows) {
+      const report = await this.getReport(row.id);
+      if (report) out.push(report);
+    }
+    return out;
+  }
+
+  async updateReport(
+    reportId: string,
+    patch: Partial<Omit<ReportRecord, 'id' | 'ownerOrgId' | 'createdAt'>>,
+  ): Promise<void> {
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    const push = (fragment: string, value?: unknown) => {
+      if (value !== undefined) {
+        values.push(value);
+        sets.push(fragment.replace('$?', `$${values.length}`));
+      }
+    };
+    push('status = $?', patch.status);
+    if (patch.payload !== undefined) {
+      values.push(JSON.stringify(patch.payload));
+      sets.push(`payload = $${values.length}::jsonb`);
+    }
+    push('payload_hash = $?', patch.payloadHash);
+    push('export_file_id = $?', patch.exportFileId);
+    if (patch.hawkSubmission !== undefined) {
+      values.push(JSON.stringify(patch.hawkSubmission));
+      sets.push(`hawk_submission = $${values.length}::jsonb`);
+    }
+    push('approved_by = $?', patch.approvedBy);
+    push('approved_at = $?', patch.approvedAt);
+    if (sets.length === 0) return;
+    values.push(reportId);
+    await this.sql.unsafe(
+      `update compliance_reports set ${sets.join(', ')}, updated_at = now() where id = $${values.length}`,
+      values as never[],
+    );
+  }
+
+  async insertRelationship(relationship: ServiceRelationship): Promise<void> {
+    await this.sql`
+      insert into service_relationships (
+        id, owner_org_id, contractor_org_id, status, scope_site_ids, started_at, ended_at
+      ) values (
+        ${relationship.id}, ${relationship.ownerOrgId}, ${relationship.contractorOrgId},
+        ${relationship.status}::relationship_status,
+        ${relationship.scopeSiteIds === undefined ? null : relationship.scopeSiteIds},
+        ${relationship.startedAt}, ${relationship.endedAt}
+      )
+    `;
+  }
+
+  async getRelationshipById(relationshipId: string): Promise<ServiceRelationship | undefined> {
+    const rows = await this.sql<{
+      id: string;
+      ownerOrgId: string;
+      contractorOrgId: string;
+      status: string;
+      scopeSiteIds: string[] | null;
+      started_at: Date | null;
+      ended_at: Date | null;
+    }[]>`
+      select id, owner_org_id as "ownerOrgId", contractor_org_id as "contractorOrgId",
+             status::text as status, scope_site_ids as "scopeSiteIds",
+             started_at, ended_at
+      from service_relationships where id = ${relationshipId}
+    `;
+    const row = rows[0];
+    if (!row) return undefined;
+    return {
+      id: row.id,
+      ownerOrgId: row.ownerOrgId,
+      contractorOrgId: row.contractorOrgId,
+      status: row.status as ServiceRelationship['status'],
+      scopeSiteIds: row.scopeSiteIds,
+      startedAt: row.started_at?.toISOString() ?? null,
+      endedAt: row.ended_at?.toISOString() ?? null,
+    };
+  }
+
+  async updateRelationship(
+    relationshipId: string,
+    patch: Partial<Pick<ServiceRelationship, 'status' | 'scopeSiteIds' | 'startedAt' | 'endedAt'>>,
+  ): Promise<void> {
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    const push = (fragment: string, value?: unknown) => {
+      if (value !== undefined) {
+        values.push(value);
+        sets.push(fragment.replace('$?', `$${values.length}`));
+      }
+    };
+    push('status = $?::relationship_status', patch.status);
+    if (patch.scopeSiteIds !== undefined) {
+      values.push(patch.scopeSiteIds);
+      sets.push(`scope_site_ids = $${values.length}::uuid[]`);
+    }
+    push('started_at = $?', patch.startedAt);
+    push('ended_at = $?', patch.endedAt);
+    if (sets.length === 0) return;
+    values.push(relationshipId);
+    await this.sql.unsafe(
+      `update service_relationships set ${sets.join(', ')} where id = $${values.length}`,
+      values as never[],
+    );
   }
 }

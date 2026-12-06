@@ -20,6 +20,9 @@ importers:
       '@rce/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@rce/reports':
+        specifier: workspace:*
+        version: link:../../packages/reports
       '@rce/rules':
         specifier: workspace:*
         version: link:../../packages/rules

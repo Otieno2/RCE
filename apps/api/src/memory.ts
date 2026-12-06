@@ -1,6 +1,7 @@
 import type { LedgerEvent, Ruleset } from '@rce/domain';
 import type {
   Organization,
+  ReportRecord,
   Repo,
   ServiceRelationship,
   Site,
@@ -49,6 +50,7 @@ export class InMemoryRepo implements Repo {
   ruleset: { rules: Ruleset; sha256: string; version: string } | undefined;
   refrigerants: { code: string; name: string; components: { code: string; pct: number }[] | null; gwpAr4: number | null }[] = [];
   relationships = new Map<string, ServiceRelationship>();
+  reports = new Map<string, ReportRecord>();
   private deadlineSeq = 0;
 
   async getOrganization(orgId: string): Promise<Organization | undefined> {
@@ -164,5 +166,44 @@ export class InMemoryRepo implements Repo {
 
   async getRelationship(ownerOrgId: string, contractorOrgId: string): Promise<ServiceRelationship | undefined> {
     return this.relationships.get(`${ownerOrgId}:${contractorOrgId}`);
+  }
+
+  async insertReport(report: ReportRecord): Promise<void> {
+    this.reports.set(report.id, { ...report });
+  }
+
+  async getReport(reportId: string): Promise<ReportRecord | undefined> {
+    return this.reports.get(reportId);
+  }
+
+  async listReportsForOrg(orgId: string): Promise<ReportRecord[]> {
+    return [...this.reports.values()].filter((r) => r.ownerOrgId === orgId);
+  }
+
+  async updateReport(
+    reportId: string,
+    patch: Partial<Omit<ReportRecord, 'id' | 'ownerOrgId' | 'createdAt'>>,
+  ): Promise<void> {
+    const report = this.reports.get(reportId);
+    if (report) this.reports.set(reportId, { ...report, ...patch });
+  }
+
+  async insertRelationship(relationship: ServiceRelationship): Promise<void> {
+    this.relationships.set(
+      `${relationship.ownerOrgId}:${relationship.contractorOrgId}`,
+      { ...relationship },
+    );
+  }
+
+  async getRelationshipById(relationshipId: string): Promise<ServiceRelationship | undefined> {
+    return [...this.relationships.values()].find((r) => r.id === relationshipId);
+  }
+
+  async updateRelationship(
+    relationshipId: string,
+    patch: Partial<Pick<ServiceRelationship, 'status' | 'scopeSiteIds' | 'startedAt' | 'endedAt'>>,
+  ): Promise<void> {
+    const rel = await this.getRelationshipById(relationshipId);
+    if (rel) this.relationships.set(`${rel.ownerOrgId}:${rel.contractorOrgId}`, { ...rel, ...patch });
   }
 }

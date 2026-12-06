@@ -55,9 +55,9 @@ async function seed(): Promise<InMemoryRepo> {
     id: OWNER_ORG,
     kind: 'owner',
     name: 'Acme Cold Storage',
-    contactName: null,
-    contactPhone: null,
-    contactEmail: null,
+    contactName: 'Dana Ruiz',
+    contactPhone: '+1-555-0100',
+    contactEmail: 'compliance@acmecold.example',
   });
   repo.sites.set(SITE, {
     id: SITE,
@@ -510,6 +510,265 @@ describe('Phase 1 MVP path', () => {
       headers,
     });
     expect((timeline.json() as { appliance: { full_charge_lbs: number } }).appliance.full_charge_lbs).toBe(100);
+    await fastify.close();
+  });
+});
+
+describe('Phase 1 relationships and report lifecycle', () => {
+  const CONTRACTOR_ORG = '01940000-0000-7000-8000-00000000a005';
+  const CONTRACTOR_USER = '01940000-0000-7000-8000-00000000a006';
+
+  async function seedWithContractor(): Promise<InMemoryRepo> {
+    const repo = await seed();
+    repo.organizations.set(CONTRACTOR_ORG, {
+      id: CONTRACTOR_ORG,
+      kind: 'contractor',
+      name: "Bob's Refrigeration LLC",
+      contactName: null,
+      contactPhone: null,
+      contactEmail: null,
+    });
+    return repo;
+  }
+
+  function dateNDaysAgo(days: number): string {
+    return new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
+  }
+
+  it('invites, accepts, scopes contractor access, and ends the relationship', async () => {
+    const repo = await seedWithContractor();
+    const fastify = app(repo);
+    const ownerHeaders = { authorization: token('owner_admin') };
+    await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers: ownerHeaders,
+      payload: { mutations: [createApplianceMutation()] },
+    });
+
+    const invited = await fastify.inject({
+      method: 'POST',
+      url: '/v1/relationships/invite',
+      headers: ownerHeaders,
+      payload: { contractor_org_id: CONTRACTOR_ORG, scope_site_ids: [SITE] },
+    });
+    expect(invited.statusCode).toBe(201);
+    const relId = (invited.json() as { relationship: { id: string } }).relationship.id;
+
+    const beforeAccept = await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers: { authorization: `Bearer dev:${CONTRACTOR_USER}:${CONTRACTOR_ORG}:technician` },
+      payload: {
+        mutations: [
+          { ...envelopeExtra(), type: 'create_event', payload: { event: { id: '01940000-0000-7000-8000-00000000b011', appliance_id: APPLIANCE, event_type: 'note', occurred_at: nowIso(0), payload: {} } } },
+        ],
+      },
+    });
+    expect((beforeAccept.json() as { acks: { code?: string }[] }).acks[0]!.code).toBe('forbidden');
+
+    const wrongAcceptor = await fastify.inject({
+      method: 'POST',
+      url: `/v1/relationships/${relId}/accept`,
+      headers: ownerHeaders,
+    });
+    expect(wrongAcceptor.statusCode).toBe(403);
+
+    const accepted = await fastify.inject({
+      method: 'POST',
+      url: `/v1/relationships/${relId}/accept`,
+      headers: { authorization: `Bearer dev:${CONTRACTOR_USER}:${CONTRACTOR_ORG}:contractor_admin` },
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect((accepted.json() as { relationship: { status: string } }).relationship.status).toBe('active');
+
+    const afterAccept = await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers: { authorization: `Bearer dev:${CONTRACTOR_USER}:${CONTRACTOR_ORG}:technician` },
+      payload: {
+        mutations: [
+          { ...envelopeExtra(), type: 'create_event', payload: { event: { id: '01940000-0000-7000-8000-00000000b012', appliance_id: APPLIANCE, event_type: 'note', occurred_at: nowIso(0), payload: {} } } },
+        ],
+      },
+    });
+    expect((afterAccept.json() as { acks: { result: string }[] }).acks[0]!.result).toBe('accepted');
+
+    const ended = await fastify.inject({
+      method: 'POST',
+      url: `/v1/relationships/${relId}/end`,
+      headers: ownerHeaders,
+    });
+    expect((ended.json() as { relationship: { status: string } }).relationship.status).toBe('ended');
+
+    const afterEnd = await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers: { authorization: `Bearer dev:${CONTRACTOR_USER}:${CONTRACTOR_ORG}:technician` },
+      payload: {
+        mutations: [
+          { ...envelopeExtra(), type: 'create_event', payload: { event: { id: '01940000-0000-7000-8000-00000000b013', appliance_id: APPLIANCE, event_type: 'note', occurred_at: nowIso(0), payload: {} } } },
+        ],
+      },
+    });
+    expect((afterEnd.json() as { acks: { code?: string }[] }).acks[0]!.code).toBe('forbidden');
+    await fastify.close();
+  });
+
+  it('runs the chronic-leak report lifecycle with staleness on data change', async () => {
+    const repo = await seed();
+    const fastify = app(repo);
+    const ownerHeaders = { authorization: token('owner_admin') };
+    await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers: ownerHeaders,
+      payload: { mutations: [createApplianceMutation()] },
+    });
+    await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers: ownerHeaders,
+      payload: {
+        mutations: [
+          { ...envelopeExtra('01940000-0000-7000-8000-00000000e001'), type: 'create_event', payload: { event: { id: EV1, appliance_id: APPLIANCE, event_type: 'refrigerant_add', occurred_at: nowIso(-5 * DAY), quantity_lbs: 20, payload: {} } } },
+          { ...envelopeExtra('01940000-0000-7000-8000-00000000e002'), type: 'create_event', payload: { event: { id: EV2, appliance_id: APPLIANCE, event_type: 'refrigerant_add', occurred_at: nowIso(-1 * DAY), quantity_lbs: 30, payload: {} } } },
+        ],
+      },
+    });
+
+    const draft = await fastify.inject({
+      method: 'POST',
+      url: '/v1/reports',
+      headers: ownerHeaders,
+      payload: { site_id: SITE, report_type: 'chronic_leak', year: 2026 },
+    });
+    expect(draft.statusCode).toBe(201);
+    const draftBody = draft.json() as {
+      report: { id: string; status: string };
+      issues: { severity: string; code: string }[];
+    };
+    expect(draftBody.report.status).toBe('draft');
+    const codes = draftBody.issues.map((i) => i.code);
+    expect(codes).toContain('narrative.cause_empty');
+    expect(codes).toContain('narrative.repairs_empty');
+
+    const reportId = draftBody.report.id;
+
+    const prematureApprove = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/approve`,
+      headers: ownerHeaders,
+    });
+    expect(prematureApprove.statusCode).toBe(422);
+
+    const edited = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/edit`,
+      headers: ownerHeaders,
+      payload: {
+        narratives: [
+          {
+            unique_description: 'Rack A',
+            cause_of_loss: `Fitting failures caused losses on ${dateNDaysAgo(5)} and ${dateNDaysAgo(1)}.`,
+            repair_actions: 'Replaced fitting gaskets and pressure-tested both circuits.',
+          },
+        ],
+      },
+    });
+    expect(edited.statusCode).toBe(200);
+    const editedBody = edited.json() as { report: { status: string }; issues: { severity: string }[] };
+    expect(editedBody.report.status).toBe('needs_review');
+    expect(editedBody.issues.some((i) => i.severity === 'blocker')).toBe(false);
+
+    const contractorApprove = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/approve`,
+      headers: { authorization: `Bearer dev:${CONTRACTOR_USER}:${CONTRACTOR_ORG}:contractor_admin` },
+    });
+    expect(contractorApprove.statusCode).toBe(403);
+
+    const approved = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/approve`,
+      headers: ownerHeaders,
+    });
+    expect(approved.statusCode).toBe(200);
+    const approvedBody = approved.json() as { report: { status: string; payloadHash: string } };
+    expect(approvedBody.report.status).toBe('approved');
+    expect(approvedBody.report.payloadHash).toMatch(/^[0-9a-f]{64}$/);
+
+    const reApprove = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/approve`,
+      headers: ownerHeaders,
+    });
+    expect(reApprove.statusCode).toBe(409);
+
+    await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers: ownerHeaders,
+      payload: {
+        mutations: [
+          { ...envelopeExtra(), type: 'create_event', payload: { event: { id: '01940000-0000-7000-8000-00000000b014', appliance_id: APPLIANCE, event_type: 'note', occurred_at: nowIso(-1 * DAY), payload: {} } } },
+        ],
+      },
+    });
+    const stale = await repo.reports.get(reportId)!;
+    expect(stale!.status).toBe('needs_review');
+
+    const reEdited = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/edit`,
+      headers: ownerHeaders,
+      payload: {
+        narratives: [
+          {
+            unique_description: 'Rack A',
+            cause_of_loss: `Fitting failures caused losses on ${dateNDaysAgo(5)} and ${dateNDaysAgo(1)}.`,
+            repair_actions: 'Replaced fitting gaskets and pressure-tested both circuits.',
+          },
+        ],
+      },
+    });
+    expect(reEdited.statusCode).toBe(200);
+
+    const reApproved = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/approve`,
+      headers: ownerHeaders,
+    });
+    expect((reApproved.json() as { report: { status: string } }).report.status).toBe('approved');
+
+    const beforeExport = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/submission`,
+      headers: ownerHeaders,
+      payload: { submission_id: 'HAWK-1', submitted_by: 'dana', submitted_at: nowIso(0) },
+    });
+    expect(beforeExport.statusCode).toBe(409);
+
+    const exported = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/export`,
+      headers: ownerHeaders,
+    });
+    expect((exported.json() as { report: { status: string }; queued: boolean })).toMatchObject({
+      queued: true,
+    });
+
+    const submitted = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/submission`,
+      headers: ownerHeaders,
+      payload: { submission_id: 'HAWK-1', submitted_by: 'dana', submitted_at: nowIso(0) },
+    });
+    const submittedBody = submitted.json() as {
+      report: { status: string; hawkSubmission: { submission_id: string } | null };
+    };
+    expect(submittedBody.report.status).toBe('submitted');
+    expect(submittedBody.report.hawkSubmission?.submission_id).toBe('HAWK-1');
     await fastify.close();
   });
 });

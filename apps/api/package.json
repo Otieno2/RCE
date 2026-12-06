@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@rce/domain": "workspace:*",
+    "@rce/reports": "workspace:*",
     "@rce/rules": "workspace:*",
     "fastify": "^5.2.1",
     "postgres": "^3.4.5",

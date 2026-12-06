@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { LedgerEvent, Ruleset } from '@rce/domain';
 import { evaluateAppliance, resolveEffectiveEvents } from '@rce/rules';
+import { markStaleReportsForEvent } from './reportsService.js';
 import type { Repo, StoredAppliance } from './repo.js';
 
 const RULE_REFS: Record<string, string> = {
@@ -89,4 +90,11 @@ export async function recomputeAppliance(
       warnings: determination.warnings,
     },
   });
+
+  if (causedByEventId) {
+    const trigger = events.find((e) => e.id === causedByEventId);
+    if (trigger) {
+      await markStaleReportsForEvent(repo, appliance.ownerOrgId, appliance.siteId, trigger.occurred_at);
+    }
+  }
 }
