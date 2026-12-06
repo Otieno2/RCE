@@ -1,0 +1,34 @@
+{
+  "name": "boundary_v2_exceeds",
+  "description": "Spec 6.2 V-2 boundary: total additions in the prior 365 days are exactly 40 lb on 200 lb = 20.00%. Under comparison 'exceeds' the threshold is NOT exceeded.",
+  "ruleset": "AIM_ER_R_2026.1.0.json",
+  "appliance": {
+    "id": "01940000-0000-7000-8000-000000000003",
+    "appliance_type": "commercial_refrigeration",
+    "refrigerant_code": "R-448A",
+    "full_charge_lbs": 200,
+    "full_charge_method": "factory_nameplate",
+    "leak_calc_method": "rolling_average",
+    "commissioned_on": "2025-01-01T00:00:00.000Z",
+    "status": "active",
+    "has_ald": false,
+    "charge_revisions": []
+  },
+  "events": [
+    { "id": "01940000-0000-7000-8000-0000000000c1", "event_type": "refrigerant_add", "occurred_at": "2025-10-01T00:00:00.000Z", "quantity_lbs": 15, "payload": {} },
+    { "id": "01940000-0000-7000-8000-0000000000c2", "event_type": "refrigerant_add", "occurred_at": "2026-03-01T00:00:00.000Z", "quantity_lbs": 25, "payload": {} }
+  ],
+  "as_of": "2026-03-02T00:00:00.000Z",
+  "expected": {
+    "coverage": { "covered": true, "reasons": [] },
+    "leakRates": [
+      { "eventId": "01940000-0000-7000-8000-0000000000c1", "method": "rolling_average", "ratePct": "7.50", "thresholdPct": 20, "exceeded": false },
+      { "eventId": "01940000-0000-7000-8000-0000000000c2", "method": "rolling_average", "ratePct": "20.00", "thresholdPct": 20, "exceeded": false }
+    ],
+    "leakEvents": [],
+    "deadlines": [],
+    "inspection": { "nextDueAt": null, "reason": "no resolved leak event" },
+    "chronicWatch": { "ytdLossPct": "12.50", "flagged": false, "chronic": false },
+    "warnings": []
+  }
+}

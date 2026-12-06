@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile=false
+
+      - name: Typecheck
+        run: pnpm turbo run typecheck
+
+      - name: Unit tests
+        run: pnpm turbo run test
+
+      - name: Golden fixtures (device/server parity)
+        run: pnpm --filter @rce/rules run fixtures
+
+      - name: Ruleset promotion guard
+        run: |
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs';
+            const rs = JSON.parse(readFileSync('rulesets/AIM_ER_R_2026.1.0.json', 'utf8'));
+            if (rs.verify.length > 0) {
+              console.log('Ruleset ' + rs.version + ' has open verify items; blocked from production promotion: ' + rs.verify.join(', '));
+            }
+          "

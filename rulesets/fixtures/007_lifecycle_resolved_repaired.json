@@ -1,0 +1,107 @@
+{
+  "name": "lifecycle_resolved_repaired",
+  "description": "MVP demo path: addition exceeds, repair logged, initial test passes (follow-up due +10 days), follow-up passes, event resolves; inspection schedule opens at +12 months (200 lb commercial).",
+  "ruleset": "AIM_ER_R_2026.1.0.json",
+  "appliance": {
+    "id": "01940000-0000-7000-8000-000000000007",
+    "appliance_type": "commercial_refrigeration",
+    "refrigerant_code": "R-448A",
+    "full_charge_lbs": 200,
+    "full_charge_method": "factory_nameplate",
+    "leak_calc_method": "rolling_average",
+    "commissioned_on": "2025-01-01T00:00:00.000Z",
+    "status": "active",
+    "has_ald": false,
+    "charge_revisions": []
+  },
+  "events": [
+    {
+      "id": "01940000-0000-7000-8000-000000000101",
+      "event_type": "refrigerant_add",
+      "occurred_at": "2026-03-10T00:00:00.000Z",
+      "quantity_lbs": 50,
+      "payload": {}
+    },
+    {
+      "id": "01940000-0000-7000-8000-000000000102",
+      "event_type": "leak_repair",
+      "occurred_at": "2026-03-20T00:00:00.000Z",
+      "payload": {
+        "leak_locations": "compressor gasket"
+      }
+    },
+    {
+      "id": "01940000-0000-7000-8000-000000000103",
+      "event_type": "verification_initial",
+      "occurred_at": "2026-03-21T00:00:00.000Z",
+      "payload": {
+        "passed": true,
+        "method": "standing_vacuum"
+      }
+    },
+    {
+      "id": "01940000-0000-7000-8000-000000000104",
+      "event_type": "verification_followup",
+      "occurred_at": "2026-03-30T00:00:00.000Z",
+      "payload": {
+        "passed": true,
+        "method": "standing_vacuum"
+      }
+    }
+  ],
+  "as_of": "2026-04-01T00:00:00.000Z",
+  "expected": {
+    "coverage": {
+      "covered": true,
+      "reasons": []
+    },
+    "leakRates": [
+      {
+        "eventId": "01940000-0000-7000-8000-000000000101",
+        "method": "rolling_average",
+        "ratePct": "25.00",
+        "thresholdPct": 20,
+        "exceeded": true
+      }
+    ],
+    "leakEvents": [
+      {
+        "trigger_event_id": "01940000-0000-7000-8000-000000000101",
+        "exceeded_at": "2026-03-10T00:00:00.000Z",
+        "leak_rate_pct": "25.00",
+        "calc_method": "rolling_average",
+        "threshold_pct": 20,
+        "repair_window_days": 30,
+        "repair_due_at": "2026-04-09T00:00:00.000Z",
+        "status": "resolved_repaired"
+      }
+    ],
+    "deadlines": [
+      {
+        "kind": "repair_due",
+        "due_at": "2026-04-09T00:00:00.000Z",
+        "rule_ref": "84.106(d)"
+      },
+      {
+        "kind": "followup_verification_due",
+        "due_at": "2026-03-31T00:00:00.000Z",
+        "rule_ref": "84.106(e)"
+      },
+      {
+        "kind": "inspection_due",
+        "due_at": "2027-03-30T00:00:00.000Z",
+        "rule_ref": "84.106(g)"
+      }
+    ],
+    "inspection": {
+      "nextDueAt": "2027-03-30T00:00:00.000Z",
+      "reason": "inspections every 12 months; clears after 1 clean periods"
+    },
+    "chronicWatch": {
+      "ytdLossPct": "25.00",
+      "flagged": false,
+      "chronic": false
+    },
+    "warnings": []
+  }
+}

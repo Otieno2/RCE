@@ -1,0 +1,32 @@
+{
+  "name": "first_addition_commissioned_anchor",
+  "description": "V-1 interpretation A: with no prior addition, days since last addition anchors to commissioned_on (365 days), so 20 lb on 200 lb annualizes to 10.00%.",
+  "ruleset": "AIM_ER_R_2026.1.0.json",
+  "appliance": {
+    "id": "01940000-0000-7000-8000-000000000005",
+    "appliance_type": "commercial_refrigeration",
+    "refrigerant_code": "R-448A",
+    "full_charge_lbs": 200,
+    "full_charge_method": "factory_nameplate",
+    "leak_calc_method": "annualizing",
+    "commissioned_on": "2025-03-01T00:00:00.000Z",
+    "status": "active",
+    "has_ald": false,
+    "charge_revisions": []
+  },
+  "events": [
+    { "id": "01940000-0000-7000-8000-0000000000e1", "event_type": "refrigerant_add", "occurred_at": "2026-03-01T00:00:00.000Z", "quantity_lbs": 20, "payload": {} }
+  ],
+  "as_of": "2026-03-02T00:00:00.000Z",
+  "expected": {
+    "coverage": { "covered": true, "reasons": [] },
+    "leakRates": [
+      { "eventId": "01940000-0000-7000-8000-0000000000e1", "method": "annualizing", "ratePct": "10.00", "thresholdPct": 20, "exceeded": false }
+    ],
+    "leakEvents": [],
+    "deadlines": [],
+    "inspection": { "nextDueAt": null, "reason": "no resolved leak event" },
+    "chronicWatch": { "ytdLossPct": "10.00", "flagged": false, "chronic": false },
+    "warnings": []
+  }
+}

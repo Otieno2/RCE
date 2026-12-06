@@ -1,0 +1,86 @@
+{
+  "name": "worked_example_annualizing",
+  "description": "Spec 6.2 worked example: 200 lb charge, 20% threshold, 30 lb added 60 days after the previous addition. Annualizing = 91.25% at the second addition, exceeded. Rolling 365-day total 32 lb = 16.00%, not exceeded.",
+  "ruleset": "AIM_ER_R_2026.1.0.json",
+  "ruleset_override": null,
+  "appliance": {
+    "id": "01940000-0000-7000-8000-000000000001",
+    "appliance_type": "commercial_refrigeration",
+    "refrigerant_code": "R-448A",
+    "full_charge_lbs": 200,
+    "full_charge_method": "factory_nameplate",
+    "leak_calc_method": "annualizing",
+    "commissioned_on": "2026-01-01T00:00:00.000Z",
+    "status": "active",
+    "has_ald": false,
+    "charge_revisions": []
+  },
+  "events": [
+    {
+      "id": "01940000-0000-7000-8000-0000000000a1",
+      "event_type": "refrigerant_add",
+      "occurred_at": "2026-03-01T00:00:00.000Z",
+      "quantity_lbs": 2,
+      "payload": {}
+    },
+    {
+      "id": "01940000-0000-7000-8000-0000000000a2",
+      "event_type": "refrigerant_add",
+      "occurred_at": "2026-04-30T00:00:00.000Z",
+      "quantity_lbs": 30,
+      "payload": {}
+    }
+  ],
+  "as_of": "2026-05-01T00:00:00.000Z",
+  "expected": {
+    "coverage": {
+      "covered": true,
+      "reasons": []
+    },
+    "leakRates": [
+      {
+        "eventId": "01940000-0000-7000-8000-0000000000a1",
+        "method": "annualizing",
+        "ratePct": "6.19",
+        "thresholdPct": 20,
+        "exceeded": false
+      },
+      {
+        "eventId": "01940000-0000-7000-8000-0000000000a2",
+        "method": "annualizing",
+        "ratePct": "91.25",
+        "thresholdPct": 20,
+        "exceeded": true
+      }
+    ],
+    "leakEvents": [
+      {
+        "trigger_event_id": "01940000-0000-7000-8000-0000000000a2",
+        "exceeded_at": "2026-04-30T00:00:00.000Z",
+        "leak_rate_pct": "91.25",
+        "calc_method": "annualizing",
+        "threshold_pct": 20,
+        "repair_window_days": 30,
+        "repair_due_at": "2026-05-30T00:00:00.000Z",
+        "status": "repair_due"
+      }
+    ],
+    "deadlines": [
+      {
+        "kind": "repair_due",
+        "due_at": "2026-05-30T00:00:00.000Z",
+        "rule_ref": "84.106(d)"
+      }
+    ],
+    "inspection": {
+      "nextDueAt": null,
+      "reason": "no resolved leak event"
+    },
+    "chronicWatch": {
+      "ytdLossPct": "16.00",
+      "flagged": false,
+      "chronic": false
+    },
+    "warnings": []
+  }
+}

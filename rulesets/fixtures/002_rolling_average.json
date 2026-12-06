@@ -1,0 +1,47 @@
+{
+  "name": "rolling_average",
+  "description": "Spec 6.2: total additions in the prior 365 days including today are 50 lb on a 200 lb charge = 25%, exceeded.",
+  "ruleset": "AIM_ER_R_2026.1.0.json",
+  "appliance": {
+    "id": "01940000-0000-7000-8000-000000000002",
+    "appliance_type": "commercial_refrigeration",
+    "refrigerant_code": "R-448A",
+    "full_charge_lbs": 200,
+    "full_charge_method": "factory_nameplate",
+    "leak_calc_method": "rolling_average",
+    "commissioned_on": "2025-01-01T00:00:00.000Z",
+    "status": "active",
+    "has_ald": false,
+    "charge_revisions": []
+  },
+  "events": [
+    { "id": "01940000-0000-7000-8000-0000000000b1", "event_type": "refrigerant_add", "occurred_at": "2025-09-15T00:00:00.000Z", "quantity_lbs": 20, "payload": {} },
+    { "id": "01940000-0000-7000-8000-0000000000b2", "event_type": "refrigerant_add", "occurred_at": "2026-03-10T00:00:00.000Z", "quantity_lbs": 30, "payload": {} }
+  ],
+  "as_of": "2026-03-11T00:00:00.000Z",
+  "expected": {
+    "coverage": { "covered": true, "reasons": [] },
+    "leakRates": [
+      { "eventId": "01940000-0000-7000-8000-0000000000b1", "method": "rolling_average", "ratePct": "10.00", "thresholdPct": 20, "exceeded": false },
+      { "eventId": "01940000-0000-7000-8000-0000000000b2", "method": "rolling_average", "ratePct": "25.00", "thresholdPct": 20, "exceeded": true }
+    ],
+    "leakEvents": [
+      {
+        "trigger_event_id": "01940000-0000-7000-8000-0000000000b2",
+        "exceeded_at": "2026-03-10T00:00:00.000Z",
+        "leak_rate_pct": "25.00",
+        "calc_method": "rolling_average",
+        "threshold_pct": 20,
+        "repair_window_days": 30,
+        "repair_due_at": "2026-04-09T00:00:00.000Z",
+        "status": "repair_due"
+      }
+    ],
+    "deadlines": [
+      { "kind": "repair_due", "due_at": "2026-04-09T00:00:00.000Z", "rule_ref": "84.106(d)" }
+    ],
+    "inspection": { "nextDueAt": null, "reason": "no resolved leak event" },
+    "chronicWatch": { "ytdLossPct": "15.00", "flagged": false, "chronic": false },
+    "warnings": []
+  }
+}

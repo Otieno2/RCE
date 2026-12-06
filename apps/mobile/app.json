@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "Refrigerant Compliance",
+    "slug": "refrigerant-compliance",
+    "version": "0.1.0",
+    "scheme": "rce",
+    "platforms": ["ios", "android"]
+  }
+}

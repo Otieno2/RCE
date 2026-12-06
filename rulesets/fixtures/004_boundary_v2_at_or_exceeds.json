@@ -1,0 +1,50 @@
+{
+  "name": "boundary_v2_at_or_exceeds",
+  "description": "Spec 6.2 V-2 alternate interpretation shipped until the SME decides: comparison 'at_or_exceeds' makes the same 20.00% rate exceed the threshold.",
+  "ruleset": "AIM_ER_R_2026.1.0.json",
+  "ruleset_override": {
+    "leak_rate": { "comparison": "at_or_exceeds" }
+  },
+  "appliance": {
+    "id": "01940000-0000-7000-8000-000000000004",
+    "appliance_type": "commercial_refrigeration",
+    "refrigerant_code": "R-448A",
+    "full_charge_lbs": 200,
+    "full_charge_method": "factory_nameplate",
+    "leak_calc_method": "rolling_average",
+    "commissioned_on": "2025-01-01T00:00:00.000Z",
+    "status": "active",
+    "has_ald": false,
+    "charge_revisions": []
+  },
+  "events": [
+    { "id": "01940000-0000-7000-8000-0000000000d1", "event_type": "refrigerant_add", "occurred_at": "2025-10-01T00:00:00.000Z", "quantity_lbs": 15, "payload": {} },
+    { "id": "01940000-0000-7000-8000-0000000000d2", "event_type": "refrigerant_add", "occurred_at": "2026-03-01T00:00:00.000Z", "quantity_lbs": 25, "payload": {} }
+  ],
+  "as_of": "2026-03-02T00:00:00.000Z",
+  "expected": {
+    "coverage": { "covered": true, "reasons": [] },
+    "leakRates": [
+      { "eventId": "01940000-0000-7000-8000-0000000000d1", "method": "rolling_average", "ratePct": "7.50", "thresholdPct": 20, "exceeded": false },
+      { "eventId": "01940000-0000-7000-8000-0000000000d2", "method": "rolling_average", "ratePct": "20.00", "thresholdPct": 20, "exceeded": true }
+    ],
+    "leakEvents": [
+      {
+        "trigger_event_id": "01940000-0000-7000-8000-0000000000d2",
+        "exceeded_at": "2026-03-01T00:00:00.000Z",
+        "leak_rate_pct": "20.00",
+        "calc_method": "rolling_average",
+        "threshold_pct": 20,
+        "repair_window_days": 30,
+        "repair_due_at": "2026-03-31T00:00:00.000Z",
+        "status": "repair_due"
+      }
+    ],
+    "deadlines": [
+      { "kind": "repair_due", "due_at": "2026-03-31T00:00:00.000Z", "rule_ref": "84.106(d)" }
+    ],
+    "inspection": { "nextDueAt": null, "reason": "no resolved leak event" },
+    "chronicWatch": { "ytdLossPct": "12.50", "flagged": false, "chronic": false },
+    "warnings": []
+  }
+}

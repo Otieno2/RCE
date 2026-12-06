@@ -1,0 +1,20 @@
+{
+  "name": "@rce/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "test": "echo no tests yet"
+  },
+  "dependencies": {
+    "@rce/domain": "workspace:*",
+    "@rce/rules": "workspace:*",
+    "expo": "~52.0.20",
+    "expo-router": "~4.0.15",
+    "react": "18.3.1",
+    "react-native": "0.76.5"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "not_covered_small_charge",
+  "description": "A 12 lb appliance is below the 15 lb applicability floor: not covered, no clocks, empty determination.",
+  "ruleset": "AIM_ER_R_2026.1.0.json",
+  "appliance": {
+    "id": "01940000-0000-7000-8000-00000000000a",
+    "appliance_type": "commercial_refrigeration",
+    "refrigerant_code": "R-448A",
+    "full_charge_lbs": 12,
+    "full_charge_method": "factory_nameplate",
+    "leak_calc_method": "rolling_average",
+    "status": "active",
+    "has_ald": false,
+    "charge_revisions": []
+  },
+  "events": [
+    { "id": "01940000-0000-7000-8000-000000000131", "event_type": "refrigerant_add", "occurred_at": "2026-03-10T00:00:00.000Z", "quantity_lbs": 50, "payload": {} }
+  ],
+  "as_of": "2026-05-15T00:00:00.000Z",
+  "expected": {
+    "coverage": { "covered": false, "reasons": ["full_charge_below_15_lbs"] },
+    "leakRates": [],
+    "leakEvents": [],
+    "deadlines": [],
+    "inspection": { "nextDueAt": null, "reason": "not covered" },
+    "chronicWatch": { "ytdLossPct": "0.00", "flagged": false, "chronic": false },
+    "warnings": []
+  }
+}

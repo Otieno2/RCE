@@ -1,0 +1,88 @@
+{
+  "regime": "AIM_ER_R",
+  "version": "2026.1.0",
+  "effective_from": "2026-01-01",
+  "applicability": {
+    "min_full_charge_lbs": 15,
+    "min_gwp_exclusive": 53,
+    "excluded_subsectors": ["residential_light_commercial_ac"]
+  },
+  "leak_rate": {
+    "methods": ["annualizing", "rolling_average"],
+    "thresholds_pct": {
+      "industrial_process_refrigeration": 30,
+      "commercial_refrigeration": 20,
+      "comfort_cooling": 10,
+      "refrigerated_transport": 10,
+      "other": 10
+    },
+    "comparison": "exceeds",
+    "first_addition_anchor": "commissioned_on"
+  },
+  "repair": {
+    "window_days": 30,
+    "window_days_industrial_shutdown": 120,
+    "suspend_when": ["evacuated_and_shut_down"]
+  },
+  "verification": {
+    "followup_days_after_initial_pass": 10,
+    "anchor": "initial_pass"
+  },
+  "inspections": [
+    {
+      "applies_to": ["commercial_refrigeration", "industrial_process_refrigeration"],
+      "min_lbs": 500,
+      "cadence": { "months": 3 },
+      "clear_after_clean_periods": 4
+    },
+    {
+      "applies_to": ["commercial_refrigeration", "industrial_process_refrigeration"],
+      "min_lbs": 15,
+      "max_lbs_exclusive": 500,
+      "cadence": { "months": 12 },
+      "clear_after_clean_periods": 1
+    },
+    {
+      "applies_to": ["comfort_cooling", "refrigerated_transport", "other"],
+      "min_lbs": 15,
+      "cadence": { "months": 12 },
+      "clear_after_clean_periods": 1
+    }
+  ],
+  "retrofit_retirement": {
+    "plan_due_days": 30,
+    "completion_years": 1,
+    "relief_window_days": 180
+  },
+  "chronic_leak": {
+    "watch_pct_of_full_charge": 100,
+    "loss_pct_of_full_charge": 125,
+    "report_due": { "month": 3, "day": 1, "year_offset": 1 }
+  },
+  "purged_refrigerant": {
+    "min_destruction_efficiency_pct": 98
+  },
+  "ald": {
+    "required_min_lbs": 1500,
+    "new_equipment_from": "2026-01-01",
+    "existing_2017_2025_by": "2027-01-01",
+    "suppress_inspections": true
+  },
+  "records": {
+    "retention_years": 3
+  },
+  "reporting": {
+    "channel": "HAWK",
+    "forms": [
+      "chronic_leak",
+      "leak_repair_extension",
+      "retrofit_retirement_extension",
+      "relief_from_plan"
+    ]
+  },
+  "verify": [
+    "leak_rate.comparison",
+    "verification.followup_days_after_initial_pass",
+    "ald"
+  ]
+}

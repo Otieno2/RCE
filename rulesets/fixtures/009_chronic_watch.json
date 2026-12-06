@@ -1,0 +1,108 @@
+{
+  "name": "chronic_watch",
+  "description": "Year-to-date additions of 260 lb on a 200 lb charge = 130.00%: flagged for watch at 100% and chronic at 125% or more (V-10).",
+  "ruleset": "AIM_ER_R_2026.1.0.json",
+  "appliance": {
+    "id": "01940000-0000-7000-8000-000000000009",
+    "appliance_type": "commercial_refrigeration",
+    "refrigerant_code": "R-448A",
+    "full_charge_lbs": 200,
+    "full_charge_method": "factory_nameplate",
+    "leak_calc_method": "rolling_average",
+    "commissioned_on": "2025-01-01T00:00:00.000Z",
+    "status": "active",
+    "has_ald": false,
+    "charge_revisions": []
+  },
+  "events": [
+    {
+      "id": "01940000-0000-7000-8000-000000000121",
+      "event_type": "refrigerant_add",
+      "occurred_at": "2026-01-20T00:00:00.000Z",
+      "quantity_lbs": 100,
+      "payload": {}
+    },
+    {
+      "id": "01940000-0000-7000-8000-000000000122",
+      "event_type": "refrigerant_add",
+      "occurred_at": "2026-02-20T00:00:00.000Z",
+      "quantity_lbs": 80,
+      "payload": {}
+    },
+    {
+      "id": "01940000-0000-7000-8000-000000000123",
+      "event_type": "refrigerant_add",
+      "occurred_at": "2026-03-20T00:00:00.000Z",
+      "quantity_lbs": 80,
+      "payload": {}
+    }
+  ],
+  "as_of": "2026-03-21T00:00:00.000Z",
+  "expected": {
+    "coverage": {
+      "covered": true,
+      "reasons": []
+    },
+    "leakRates": [
+      {
+        "eventId": "01940000-0000-7000-8000-000000000121",
+        "method": "rolling_average",
+        "ratePct": "50.00",
+        "thresholdPct": 20,
+        "exceeded": true
+      },
+      {
+        "eventId": "01940000-0000-7000-8000-000000000122",
+        "method": "rolling_average",
+        "ratePct": "90.00",
+        "thresholdPct": 20,
+        "exceeded": true
+      },
+      {
+        "eventId": "01940000-0000-7000-8000-000000000123",
+        "method": "rolling_average",
+        "ratePct": "130.00",
+        "thresholdPct": 20,
+        "exceeded": true
+      }
+    ],
+    "leakEvents": [
+      {
+        "trigger_event_id": "01940000-0000-7000-8000-000000000121",
+        "exceeded_at": "2026-01-20T00:00:00.000Z",
+        "leak_rate_pct": "50.00",
+        "calc_method": "rolling_average",
+        "threshold_pct": 20,
+        "repair_window_days": 30,
+        "repair_due_at": "2026-02-19T00:00:00.000Z",
+        "status": "plan_required",
+        "plan_due_on": "2026-03-21T00:00:00.000Z"
+      }
+    ],
+    "deadlines": [
+      {
+        "kind": "repair_due",
+        "due_at": "2026-02-19T00:00:00.000Z",
+        "rule_ref": "84.106(d)"
+      },
+      {
+        "kind": "plan_due",
+        "due_at": "2026-03-21T00:00:00.000Z",
+        "rule_ref": "84.106(h)"
+      }
+    ],
+    "inspection": {
+      "nextDueAt": null,
+      "reason": "no resolved leak event"
+    },
+    "chronicWatch": {
+      "ytdLossPct": "130.00",
+      "flagged": true,
+      "chronic": true
+    },
+    "warnings": [
+      "addition 01940000-0000-7000-8000-000000000122 exceeded threshold while leak event already open; existing event unchanged",
+      "addition 01940000-0000-7000-8000-000000000123 exceeded threshold while leak event already open; existing event unchanged"
+    ]
+  }
+}
