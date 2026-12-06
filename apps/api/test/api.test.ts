@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
@@ -466,7 +466,7 @@ describe('Phase 1 MVP path', () => {
     const unsupportedAck = (unsupported.json() as { acks: { result: string; code?: string }[] })
       .acks[0]!;
     expect(unsupportedAck.result).toBe('rejected');
-    expect(unsupportedAck.code).toBe('unsupported_mutation_type');
+    expect(unsupportedAck.code).toBe('validation_failed');
     await fastify.close();
   });
 
@@ -769,6 +769,170 @@ describe('Phase 1 relationships and report lifecycle', () => {
     };
     expect(submittedBody.report.status).toBe('submitted');
     expect(submittedBody.report.hawkSubmission?.submission_id).toBe('HAWK-1');
+    await fastify.close();
+  });
+});
+
+describe('Phase 1 files and audit packets', () => {
+  const FILE_ID = '01940000-0000-7000-8000-00000000f001';
+  const BAD_FILE_ID = '01940000-0000-7000-8000-00000000f002';
+
+  it('registers, uploads, and verifies a file; quarantines hash mismatches', async () => {
+    const repo = await seed();
+    const fastify = app(repo);
+    const headers = { authorization: token('technician') };
+    const bytes = Buffer.from('repair photo bytes for the ledger');
+
+    const registered = await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers,
+      payload: {
+        mutations: [
+          {
+            ...envelopeExtra(),
+            type: 'register_file',
+            payload: {
+              file: {
+                id: FILE_ID,
+                kind: 'repair_photo',
+                sha256: createHash('sha256').update(bytes).digest('hex'),
+                mime_type: 'image/jpeg',
+                size_bytes: bytes.length,
+                captured_at: nowIso(-3_600_000),
+              },
+            },
+          },
+        ],
+      },
+    });
+    expect((registered.json() as { acks: { result: string }[] }).acks[0]!.result).toBe('accepted');
+
+    const presigned = await fastify.inject({
+      method: 'POST',
+      url: `/v1/files/${FILE_ID}/presign`,
+      headers,
+    });
+    expect(presigned.statusCode).toBe(200);
+    const upload = (presigned.json() as { upload: { url: string; method: string } }).upload;
+    expect(upload.method).toBe('PUT');
+    expect(upload.url).toContain(FILE_ID);
+
+    const uploaded = await fastify.inject({
+      method: 'PUT',
+      url: `/v1/files/${FILE_ID}/content`,
+      headers: { ...headers, 'content-type': 'application/octet-stream' },
+      payload: bytes,
+    });
+    expect((uploaded.json() as { stored: boolean }).stored).toBe(true);
+
+    const completed = await fastify.inject({
+      method: 'POST',
+      url: `/v1/files/${FILE_ID}/complete`,
+      headers,
+    });
+    expect((completed.json() as { file: { status: string } }).file.status).toBe('available');
+
+    const again = await fastify.inject({
+      method: 'POST',
+      url: `/v1/files/${FILE_ID}/presign`,
+      headers,
+    });
+    expect(again.statusCode).toBe(409);
+
+    const badBytes = Buffer.from('tampered bytes');
+    await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers,
+      payload: {
+        mutations: [
+          {
+            ...envelopeExtra(),
+            type: 'register_file',
+            payload: {
+              file: {
+                id: BAD_FILE_ID,
+                kind: 'nameplate_photo',
+                sha256: createHash('sha256').update(Buffer.from('original bytes')).digest('hex'),
+                mime_type: 'image/jpeg',
+                size_bytes: badBytes.length,
+              },
+            },
+          },
+        ],
+      },
+    });
+    await fastify.inject({
+      method: 'PUT',
+      url: `/v1/files/${BAD_FILE_ID}/content`,
+      headers: { ...headers, 'content-type': 'application/octet-stream' },
+      payload: badBytes,
+    });
+    const badComplete = await fastify.inject({
+      method: 'POST',
+      url: `/v1/files/${BAD_FILE_ID}/complete`,
+      headers,
+    });
+    expect(badComplete.statusCode).toBe(422);
+    const badRecord = await repo.getFileRecord(BAD_FILE_ID);
+    expect(badRecord!.status).toBe('quarantined');
+    await fastify.close();
+  });
+
+  it('builds a deterministic audit packet with a manifest', async () => {
+    const repo = await seed();
+    const fastify = app(repo);
+    const headers = { authorization: token('owner_admin') };
+    await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers,
+      payload: { mutations: [createApplianceMutation()] },
+    });
+    await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers,
+      payload: {
+        mutations: [
+          { ...envelopeExtra('01940000-0000-7000-8000-00000000e001'), type: 'create_event', payload: { event: { id: EV1, appliance_id: APPLIANCE, event_type: 'refrigerant_add', occurred_at: nowIso(-5 * DAY), quantity_lbs: 20, payload: {} } } },
+        ],
+      },
+    });
+
+    const packet = await fastify.inject({
+      method: 'POST',
+      url: '/v1/audit-packets',
+      headers,
+      payload: { site_id: SITE },
+    });
+    const body = packet.json() as {
+      queued: boolean;
+      manifest: { event_count: number; events_csv_sha256: string; ruleset_sha256: string | null };
+      csv: string;
+    };
+    expect(body.queued).toBe(true);
+    expect(body.manifest.event_count).toBe(1);
+    expect(body.manifest.ruleset_sha256).toBe('test-sha256');
+    expect(body.csv).toContain(EV1);
+
+    const again = await fastify.inject({
+      method: 'POST',
+      url: '/v1/audit-packets',
+      headers,
+      payload: { site_id: SITE },
+    });
+    const againBody = again.json() as { manifest: { events_csv_sha256: string } };
+    expect(againBody.manifest.events_csv_sha256).toBe(body.manifest.events_csv_sha256);
+
+    const outsider = await fastify.inject({
+      method: 'POST',
+      url: '/v1/audit-packets',
+      headers: { authorization: token('owner_admin', '01940000-0000-7000-8000-00000000a099') },
+      payload: { site_id: SITE },
+    });
+    expect(outsider.statusCode).toBe(403);
     await fastify.close();
   });
 });

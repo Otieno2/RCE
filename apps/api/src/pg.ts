@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import type { LedgerEvent, Ruleset } from '@rce/domain';
 import type {
+  FileRecord,
   Organization,
   ReportRecord,
   Repo,
@@ -67,6 +68,20 @@ type LeakEventRow = {
   completion_due_on: Date | string | null;
   relief_eligible_until: Date | string | null;
   closed_at: Date | null;
+};
+
+type FileRow = {
+  id: string;
+  owner_org_id: string;
+  kind: string;
+  storage_key: string;
+  sha256: string;
+  mime_type: string;
+  size_bytes: string | number;
+  status: string;
+  captured_at: Date | null;
+  uploaded_at: Date | null;
+  captured_by: string | null;
 };
 
 type DeadlineRow = {
@@ -803,5 +818,72 @@ export class PostgresRepo implements Repo {
       `update service_relationships set ${sets.join(', ')} where id = $${values.length}`,
       values as never[],
     );
+  }
+
+  async insertFileRecord(record: FileRecord): Promise<void> {
+    await this.sql`
+      insert into files (
+        id, owner_org_id, kind, storage_key, sha256, mime_type, size_bytes,
+        status, captured_at, captured_by
+      ) values (
+        ${record.id}, ${record.ownerOrgId}, ${record.kind}, ${record.storageKey},
+        ${record.sha256}, ${record.mimeType}, ${record.sizeBytes}, ${record.status},
+        ${record.capturedAt}, ${record.capturedBy}
+      )
+    `;
+  }
+
+  private fileRecordFromRow(row: FileRow): FileRecord {
+    return {
+      id: row.id,
+      ownerOrgId: row.owner_org_id,
+      kind: row.kind as FileRecord['kind'],
+      storageKey: row.storage_key,
+      sha256: row.sha256,
+      mimeType: row.mime_type,
+      sizeBytes: Number(row.size_bytes),
+      status: row.status as FileRecord['status'],
+      capturedAt: row.captured_at?.toISOString() ?? null,
+      uploadedAt: row.uploaded_at?.toISOString() ?? null,
+      capturedBy: row.captured_by,
+    };
+  }
+
+  async getFileRecord(fileId: string): Promise<FileRecord | undefined> {
+    const rows = await this.sql<FileRow[]>`
+      select id, owner_org_id, kind, storage_key, sha256, mime_type, size_bytes,
+             status, captured_at, uploaded_at, captured_by
+      from files where id = ${fileId}
+    `;
+    const row = rows[0];
+    return row ? this.fileRecordFromRow(row) : undefined;
+  }
+
+  async updateFileRecord(
+    fileId: string,
+    patch: Partial<Pick<FileRecord, 'status' | 'uploadedAt'>>,
+  ): Promise<void> {
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    if (patch.status !== undefined) {
+      values.push(patch.status);
+      sets.push(`status = $${values.length}`);
+    }
+    if (patch.uploadedAt !== undefined) {
+      values.push(patch.uploadedAt);
+      sets.push(`uploaded_at = $${values.length}`);
+    }
+    if (sets.length === 0) return;
+    values.push(fileId);
+    await this.sql.unsafe(`update files set ${sets.join(', ')} where id = $${values.length}`, values as never[]);
+  }
+
+  async listFileRecordsForOrg(orgId: string): Promise<FileRecord[]> {
+    const rows = await this.sql<FileRow[]>`
+      select id, owner_org_id, kind, storage_key, sha256, mime_type, size_bytes,
+             status, captured_at, uploaded_at, captured_by
+      from files where owner_org_id = ${orgId} order by created_at desc
+    `;
+    return rows.map((row) => this.fileRecordFromRow(row));
   }
 }

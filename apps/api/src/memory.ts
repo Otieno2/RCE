@@ -1,5 +1,6 @@
 import type { LedgerEvent, Ruleset } from '@rce/domain';
 import type {
+  FileRecord,
   Organization,
   ReportRecord,
   Repo,
@@ -51,6 +52,7 @@ export class InMemoryRepo implements Repo {
   refrigerants: { code: string; name: string; components: { code: string; pct: number }[] | null; gwpAr4: number | null }[] = [];
   relationships = new Map<string, ServiceRelationship>();
   reports = new Map<string, ReportRecord>();
+  files = new Map<string, FileRecord>();
   private deadlineSeq = 0;
 
   async getOrganization(orgId: string): Promise<Organization | undefined> {
@@ -205,5 +207,25 @@ export class InMemoryRepo implements Repo {
   ): Promise<void> {
     const rel = await this.getRelationshipById(relationshipId);
     if (rel) this.relationships.set(`${rel.ownerOrgId}:${rel.contractorOrgId}`, { ...rel, ...patch });
+  }
+
+  async insertFileRecord(record: FileRecord): Promise<void> {
+    this.files.set(record.id, { ...record });
+  }
+
+  async getFileRecord(fileId: string): Promise<FileRecord | undefined> {
+    return this.files.get(fileId);
+  }
+
+  async updateFileRecord(
+    fileId: string,
+    patch: Partial<Pick<FileRecord, 'status' | 'uploadedAt'>>,
+  ): Promise<void> {
+    const file = this.files.get(fileId);
+    if (file) this.files.set(fileId, { ...file, ...patch });
+  }
+
+  async listFileRecordsForOrg(orgId: string): Promise<FileRecord[]> {
+    return [...this.files.values()].filter((f) => f.ownerOrgId === orgId);
   }
 }

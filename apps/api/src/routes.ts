@@ -13,14 +13,24 @@ import {
   recordSubmission,
   ReportError,
 } from './reportsService.js';
-import { resolveWriteAccess, type Repo } from './repo.js';
+import { resolveWriteAccess, type FileRecord, type Repo } from './repo.js';
+import { LocalDiskStorage, sha256Hex, type StorageAdapter } from './storage.js';
 
 export function buildApp(
   fastify: FastifyInstance,
   repo: Repo,
   verifyToken: TokenVerifier,
+  storage?: StorageAdapter,
 ): void {
   const processor = new MutationProcessor(repo);
+  const store: StorageAdapter =
+    storage ?? new LocalDiskStorage(process.env.FILES_DIR ?? '.data/files');
+
+  fastify.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer' },
+    (_request, body, done) => done(null, body),
+  );
 
   fastify.addHook('onRequest', async (request) => {
     if (request.url === '/healthz') return;
@@ -45,6 +55,12 @@ export function buildApp(
       return Object.assign(new Error(err.message), { statusCode: err.statusCode, code: err.code });
     }
     return err;
+  }
+
+  async function hasFileAccess(repo: Repo, ctx: AuthContext, file: FileRecord): Promise<boolean> {
+    if (file.ownerOrgId === ctx.actingOrgId) return true;
+    const rel = await repo.getRelationship(file.ownerOrgId, ctx.actingOrgId);
+    return rel?.status === 'active';
   }
 
   fastify.get('/healthz', async () => ({ ok: true }));
@@ -333,6 +349,154 @@ export function buildApp(
       details: {},
     });
     return { relationship: await repo.getRelationshipById(id) };
+  });
+
+  fastify.post('/v1/files/:id/presign', async (request, reply) => {
+    const ctx = auth(request);
+    const { id } = request.params as { id: string };
+    const file = await repo.getFileRecord(id);
+    if (!file) return reply.status(404).send({ error: 'file not found' });
+    if (!(await hasFileAccess(repo, ctx, file))) {
+      return reply.status(403).send({ error: 'forbidden' });
+    }
+    if (file.status !== 'pending_upload') {
+      return reply.status(409).send({ error: `file is ${file.status}` });
+    }
+    return { file_id: file.id, upload: await store.presignUpload(file) };
+  });
+
+  fastify.put('/v1/files/:id/content', async (request, reply) => {
+    const ctx = auth(request);
+    const { id } = request.params as { id: string };
+    const file = await repo.getFileRecord(id);
+    if (!file) return reply.status(404).send({ error: 'file not found' });
+    if (!(await hasFileAccess(repo, ctx, file))) {
+      return reply.status(403).send({ error: 'forbidden' });
+    }
+    if (file.status !== 'pending_upload') {
+      return reply.status(409).send({ error: `file is ${file.status}` });
+    }
+    const bytes = request.body as Buffer | undefined;
+    if (!bytes || bytes.length === 0) {
+      return reply.status(400).send({ error: 'empty body; send application/octet-stream bytes' });
+    }
+    await store.store(file, bytes);
+    return { stored: true, size_bytes: bytes.length };
+  });
+
+  fastify.post('/v1/files/:id/complete', async (request, reply) => {
+    const ctx = auth(request);
+    const { id } = request.params as { id: string };
+    const file = await repo.getFileRecord(id);
+    if (!file) return reply.status(404).send({ error: 'file not found' });
+    if (!(await hasFileAccess(repo, ctx, file))) {
+      return reply.status(403).send({ error: 'forbidden' });
+    }
+    if (file.status !== 'pending_upload') {
+      return reply.status(409).send({ error: `file is ${file.status}` });
+    }
+    const bytes = await store.read(file);
+    if (!bytes) {
+      return reply.status(409).send({ error: 'no bytes uploaded for this file yet' });
+    }
+    const actualHash = sha256Hex(bytes);
+    if (actualHash !== file.sha256 || bytes.length !== file.sizeBytes) {
+      await repo.updateFileRecord(id, { status: 'quarantined' });
+      await repo.appendAudit({
+        ownerOrgId: file.ownerOrgId,
+        actorUserId: ctx.userId,
+        actorOrgId: ctx.actingOrgId,
+        action: 'file_quarantined',
+        entityType: 'file',
+        entityId: id,
+        details: { expected_sha256: file.sha256, actual_sha256: actualHash },
+      });
+      return reply.status(422).send({ error: 'hash mismatch; file quarantined' });
+    }
+    await repo.updateFileRecord(id, {
+      status: 'available',
+      uploadedAt: new Date().toISOString(),
+    });
+    await repo.appendAudit({
+      ownerOrgId: file.ownerOrgId,
+      actorUserId: ctx.userId,
+      actorOrgId: ctx.actingOrgId,
+      action: 'file_available',
+      entityType: 'file',
+      entityId: id,
+      details: { sha256: actualHash, size_bytes: bytes.length },
+    });
+    return { file: await repo.getFileRecord(id) };
+  });
+
+  fastify.post('/v1/audit-packets', async (request, reply) => {
+    const ctx = auth(request);
+    const body = request.body as {
+      site_id?: string;
+      appliance_id?: string;
+      from?: string;
+      to?: string;
+    } | null;
+    if (!body?.site_id) {
+      return reply.status(400).send({ error: 'body must be { site_id, appliance_id?, from?, to? }' });
+    }
+    const site = await repo.getSite(body.site_id);
+    if (!site) return reply.status(404).send({ error: 'site not found' });
+    if ((await resolveWriteAccess(repo, ctx, site.id)) === 'denied') {
+      return reply.status(403).send({ error: 'forbidden' });
+    }
+    const fromMs = body.from ? Date.parse(body.from) : null;
+    const toMs = body.to ? Date.parse(body.to) : null;
+    const appliances = (await repo.listAppliancesForSite(site.id)).filter(
+      (a) => !body.appliance_id || a.id === body.appliance_id,
+    );
+    const rows: Parameters<typeof auditCsv>[0] = [];
+    for (const appliance of appliances) {
+      for (const event of await repo.listEventsForAppliance(appliance.id)) {
+        const atMs = Date.parse(event.occurred_at);
+        if (fromMs !== null && atMs < fromMs) continue;
+        if (toMs !== null && atMs > toMs) continue;
+        rows.push({
+          ...event,
+          applianceId: appliance.id,
+          authoredOrgId: (event as { authoredOrgId?: string }).authoredOrgId,
+          recordedBy: (event as { recordedBy?: string }).recordedBy,
+        });
+      }
+    }
+    const csv = auditCsv(rows);
+    const active = await repo.getRulesetForDate(new Date().toISOString());
+    const fileIndex = (await repo.listFileRecordsForOrg(site.ownerOrgId)).map((f) => ({
+      id: f.id,
+      kind: f.kind,
+      sha256: f.sha256,
+      status: f.status,
+    }));
+    const manifest = {
+      site_id: site.id,
+      appliance_ids: appliances.map((a) => a.id),
+      from: body.from ?? null,
+      to: body.to ?? null,
+      ruleset_sha256: active?.sha256 ?? null,
+      event_count: rows.length,
+      events_csv_sha256: sha256Hex(Buffer.from(csv, 'utf8')),
+      files: fileIndex,
+    };
+    await repo.appendAudit({
+      ownerOrgId: site.ownerOrgId,
+      actorUserId: ctx.userId,
+      actorOrgId: ctx.actingOrgId,
+      action: 'audit_packet_queued',
+      entityType: 'site',
+      entityId: site.id,
+      details: { event_count: rows.length },
+    });
+    return {
+      queued: true,
+      note: 'PDF summary is pending; manifest and event CSV are included.',
+      manifest,
+      csv,
+    };
   });
 
   fastify.get('/v1/sites/:id/audit.csv', async (request, reply) => {

@@ -4,7 +4,7 @@ import { mutationEnvelopeSchema } from '@rce/domain';
 import type { AuthContext } from './auth.js';
 import { roleOf } from './auth.js';
 import { recomputeAppliance } from './evaluation.js';
-import { resolveWriteAccess, type Repo } from './repo.js';
+import { resolveWriteAccess, type FileKind, type Repo } from './repo.js';
 
 const BACKFILL_WINDOW_MS = 30 * 86_400_000;
 
@@ -48,6 +48,25 @@ const createChargeRevisionPayload = z.object({
   method: z.string().min(1),
   reason: z.string().min(1),
   effective_at: z.string(),
+});
+
+const registerFilePayload = z.object({
+  file: z.object({
+    id: z.string().uuid(),
+    kind: z.enum([
+      'nameplate_photo',
+      'repair_photo',
+      'plan_document',
+      'report_export',
+      'report_attachment',
+      'hawk_confirmation',
+      'other',
+    ]),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    mime_type: z.string().min(1),
+    size_bytes: z.number().int().positive(),
+    captured_at: z.string().optional(),
+  }),
 });
 
 const createEventPayload = z.object({
@@ -111,6 +130,8 @@ export class MutationProcessor {
           return await this.updateAppliance(ctx, mutation.payload);
         case 'create_charge_revision':
           return await this.createChargeRevision(ctx, mutation.payload);
+        case 'register_file':
+          return await this.registerFile(ctx, mutation.client_mutation_id, mutation.payload);
         default:
           return {
             result: 'rejected',
@@ -327,6 +348,44 @@ export class MutationProcessor {
     });
     await this.recompute(ctx, appliance.id, null);
     return { result: 'accepted', warnings: ['appliance_flagged_for_review'] };
+  }
+
+  private async registerFile(
+    ctx: AuthContext,
+    clientMutationId: string,
+    payload: unknown,
+  ): Promise<MutationAck> {
+    const parsed = registerFilePayload.safeParse(payload);
+    if (!parsed.success) {
+      return { result: 'rejected', code: 'validation_failed', message: parsed.error.message };
+    }
+    const file = parsed.data.file;
+    if (await this.repo.getFileRecord(file.id)) {
+      return { result: 'accepted_noop', warnings: [] };
+    }
+    await this.repo.insertFileRecord({
+      id: file.id,
+      ownerOrgId: ctx.actingOrgId,
+      kind: file.kind as FileKind,
+      storageKey: `orgs/${ctx.actingOrgId}/${file.id}`,
+      sha256: file.sha256,
+      mimeType: file.mime_type,
+      sizeBytes: file.size_bytes,
+      status: 'pending_upload',
+      capturedAt: file.captured_at ?? null,
+      uploadedAt: null,
+      capturedBy: ctx.userId,
+    });
+    await this.repo.appendAudit({
+      ownerOrgId: ctx.actingOrgId,
+      actorUserId: ctx.userId,
+      actorOrgId: ctx.actingOrgId,
+      action: 'file_registered',
+      entityType: 'file',
+      entityId: file.id,
+      details: { client_mutation_id: clientMutationId, kind: file.kind, sha256: file.sha256 },
+    });
+    return { result: 'accepted', warnings: [] };
   }
 
   private async recompute(ctx: AuthContext, applianceId: string, causedByEventId: string | null): Promise<void> {

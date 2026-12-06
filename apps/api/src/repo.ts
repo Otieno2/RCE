@@ -62,6 +62,29 @@ export type ServiceRelationship = {
   endedAt: string | null;
 };
 
+export type FileKind =
+  | 'nameplate_photo'
+  | 'repair_photo'
+  | 'plan_document'
+  | 'report_export'
+  | 'report_attachment'
+  | 'hawk_confirmation'
+  | 'other';
+
+export type FileRecord = {
+  id: string;
+  ownerOrgId: string;
+  kind: FileKind;
+  storageKey: string;
+  sha256: string;
+  mimeType: string;
+  sizeBytes: number;
+  status: 'pending_upload' | 'available' | 'quarantined';
+  capturedAt: string | null;
+  uploadedAt: string | null;
+  capturedBy: string | null;
+};
+
 export type ReportRecord = {
   id: string;
   ownerOrgId: string;
@@ -136,6 +159,10 @@ export interface Repo {
   insertRelationship(relationship: ServiceRelationship): Promise<void>;
   getRelationshipById(relationshipId: string): Promise<ServiceRelationship | undefined>;
   updateRelationship(relationshipId: string, patch: Partial<Pick<ServiceRelationship, 'status' | 'scopeSiteIds' | 'startedAt' | 'endedAt'>>): Promise<void>;
+  insertFileRecord(record: FileRecord): Promise<void>;
+  getFileRecord(fileId: string): Promise<FileRecord | undefined>;
+  updateFileRecord(fileId: string, patch: Partial<Pick<FileRecord, 'status' | 'uploadedAt'>>): Promise<void>
+  listFileRecordsForOrg(orgId: string): Promise<FileRecord[]>;
 }
 
 export async function resolveWriteAccess(
