@@ -1,19 +1,69 @@
 # ADR-0002: Excel generation library for EPA report templates
 
-Status: open (Phase 0 spike, spec 10.3 item 4)
+Status: Accepted (2026-12-08)
 
 ## Context
-The Chronic Leak Report must be delivered as a filled-in copy of the current
-EPA template, preserving its protection and validation (spec section 8).
-Candidates: ExcelJS (Node) or an openpyxl side-service.
 
-## Spike plan
-1. Obtain the current EPA Chronic Leak Report template.
-2. Fill it with each candidate library.
-3. Run a structural diff (cell values, styles, data validation, sheet
-   protection) against the original.
-4. Open in Excel and LibreOffice.
-5. Test a HAWK upload if EPA permits.
+The Chronic Leak Report must be delivered as a filled-in copy of the current EPA
+template, preserving its protection and validation (spec section 8). Candidates:
+ExcelJS (Node) or an openpyxl side-service.
 
 ## Decision
-Pending spike results. Output of the spike replaces this section.
+
+**ExcelJS**, in-process in the API. No Python side-service: the spec keeps one
+TypeScript runtime for server and device code, and a second runtime for one file
+format would split deployment, testing, and CI.
+
+The spike is complete; `@rce/reports` now ships `buildChronicLeakWorkbook()`
+behind it.
+
+## Spike results
+
+Template: EPA "HFC Chronic Leak Report", form #3520-36, r1.0 (2026-01-22),
+OMB 2060-0760. Downloaded from EPA's ER&R reporting-resources page and vendored at
+`packages/reports/templates/` (see `templates/PROVENANCE.md` for the URL and
+replacement procedure).
+
+Form structure: five sheets — Instructions; Company & Facility Information
+(sections 1–2); Leaking Appliances (section 3, up to 200 rows, six dated
+additions per appliance); Cause & Repair (section 4, appliance IDs are formulas
+mirroring section 3); Lists (lookup columns with spacer columns between them).
+
+Findings with ExcelJS 4.x:
+
+- Cell values, styles, tables, and formulas round-trip correctly. Section 4's
+  mirror formulas survive.
+- Sheet protection is **not** round-tripped (dropped on load; the `protect()`
+  API did not re-emit it in our runs). The EPA form protects sheets without a
+  password.
+- Data validations are **not** re-emitted on save, including the x14 extension
+  validations (the appliance-type, refrigerant-type, and state dropdowns).
+
+Mitigation for the validation loss: the builder writes only values that conform
+to the template's own Lists sheet — appliance types are mapped
+(`commercial_refrigeration` → "Commercial Refrigeration",
+`industrial_process_refrigeration` → "Industrial Process Refrigeration", all
+others → "Comfort Cooling and Other"), refrigerant codes are checked against the
+template list (unknown codes go to "Other" + specify column), and state
+abbreviations are expanded to full names. A test asserts every written value is
+a member of the corresponding lookup list. HAWK performs its own validation at
+upload, so protection/dropdowns are an in-Excel convenience, not a submission
+requirement.
+
+Follow-up options if SME review requires exact fidelity: post-process the saved
+XLSX (zip) to re-inject `sheetProtection` and `dataValidations` XML copied from
+the original template, or revisit openpyxl behind a worker when a second runtime
+is acceptable.
+
+## Consequences
+
+- `POST /v1/reports/:id/export` now generates the real EPA workbook, stores it
+  as a `report_export` file (hash-verified, `available`), links it via
+  `report.exportFileId`, and returns a download URL.
+- `GET /v1/files/:id/content` serves stored bytes (exports today; repair photos
+  and attachments later).
+- Section 3 column U ("Has a retrofit or retirement plan been developed?") is
+  left blank: plan state lives in `retrofit_plans` and is not yet part of the
+  report payload. Track before the first real submission.
+- If EPA revises the form, replace the vendored template, re-run the workbook
+  tests, and update `templates/PROVENANCE.md`.

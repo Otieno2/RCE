@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
+import ExcelJS from 'exceljs';
 import { rulesetSchema, type Ruleset } from '@rce/domain';
 import { devTokenVerifier } from '../src/auth.js';
 import { InMemoryRepo } from '../src/memory.js';
@@ -754,9 +755,34 @@ describe('Phase 1 relationships and report lifecycle', () => {
       url: `/v1/reports/${reportId}/export`,
       headers: ownerHeaders,
     });
-    expect((exported.json() as { report: { status: string }; queued: boolean })).toMatchObject({
-      queued: true,
+    const exportBody = exported.json() as {
+      report: { status: string; exportFileId: string | null };
+      file_id: string;
+      file_name: string;
+      sha256: string;
+      download_url: string;
+    };
+    expect(exportBody.report.status).toBe('exported');
+    expect(exportBody.report.exportFileId).toBe(exportBody.file_id);
+    expect(exportBody.file_name).toMatch(/\.xlsx$/);
+    expect(exportBody.download_url).toBe(`/v1/files/${exportBody.file_id}/content`);
+
+    const download = await fastify.inject({
+      method: 'GET',
+      url: exportBody.download_url,
+      headers: ownerHeaders,
     });
+    expect(download.statusCode).toBe(200);
+    expect(download.headers['content-type']).toContain('spreadsheetml');
+    const { createHash: ch } = await import('node:crypto');
+    expect(ch('sha256').update(download.rawPayload).digest('hex')).toBe(exportBody.sha256);
+    // The EPA form signature: OMB number on the Instructions sheet.
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(download.rawPayload as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+    expect(workbook.getWorksheet('Instructions')!.getCell('B1').value).toContain('2060-0760');
+    expect(workbook.getWorksheet('Company & Facility Information')!.getCell('B14').value).toBe(
+      'Acme Cold Storage',
+    );
 
     const submitted = await fastify.inject({
       method: 'POST',

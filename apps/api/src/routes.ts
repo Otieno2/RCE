@@ -219,11 +219,13 @@ export function buildApp(
     const ctx = auth(request);
     const { id } = request.params as { id: string };
     try {
-      const report = await exportReport(repo, ctx, id);
+      const { report, fileId, fileName, sha256 } = await exportReport(repo, ctx, id, store);
       return {
         report,
-        queued: true,
-        note: 'Handoff pack generation is pending ADR-0002 (EPA workbook template).',
+        file_id: fileId,
+        file_name: fileName,
+        sha256,
+        download_url: `/v1/files/${fileId}/content`,
       };
     } catch (err) {
       throw reportError(err);
@@ -430,6 +432,28 @@ export function buildApp(
       details: { sha256: actualHash, size_bytes: bytes.length },
     });
     return { file: await repo.getFileRecord(id) };
+  });
+
+  fastify.get('/v1/files/:id/content', async (request, reply) => {
+    const ctx = auth(request);
+    const { id } = request.params as { id: string };
+    const file = await repo.getFileRecord(id);
+    if (!file) return reply.status(404).send({ error: 'file not found' });
+    if (!(await hasFileAccess(repo, ctx, file))) {
+      return reply.status(403).send({ error: 'forbidden' });
+    }
+    if (file.status !== 'available') {
+      return reply.status(409).send({ error: `file is ${file.status}` });
+    }
+    const bytes = await store.read(file);
+    if (!bytes) {
+      return reply.status(404).send({ error: 'file bytes missing from storage' });
+    }
+    return reply
+      .header('content-type', file.mimeType)
+      .header('content-length', bytes.length)
+      .header('x-sha256', file.sha256)
+      .send(bytes);
   });
 
   fastify.post('/v1/audit-packets', async (request, reply) => {

@@ -14,11 +14,12 @@
   },
   "dependencies": {
     "@rce/domain": "workspace:*",
-    "@rce/rules": "workspace:*"
+    "@rce/rules": "workspace:*",
+    "exceljs": "^4.4.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8",
-    "@types/node": "^26.6.11"
+    "vitest": "^2.1.8"
   }
 }
