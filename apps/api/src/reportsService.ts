@@ -3,10 +3,12 @@ import type { ApplianceSnapshot, LedgerEvent, Ruleset } from '@rce/domain';
 import {
   buildChronicLeakPayload,
   buildChronicLeakWorkbook,
+  buildHandoffPack,
   hasBlockingIssues,
   validateChronicLeakPayload,
   type ChronicLeakPayload,
   type ChronicLeakValidateContext,
+  type EvidenceRow,
   type RefrigerantInfo,
   type ValidationIssue,
 } from '@rce/reports';
@@ -337,11 +339,101 @@ export async function exportReport(
   };
 }
 
+/**
+ * HAWK handoff pack (spec §8.4): regenerates the workbook from the approved
+ * payload, packages it with the checklist PDF, copy sheet, evidence index,
+ * and any attachments, and stores the ZIP as a downloadable file.
+ */
+export async function createHandoffPack(
+  repo: Repo,
+  ctx: AuthContext,
+  reportId: string,
+  storage: StorageAdapter,
+): Promise<{ report: ReportRecord; fileId: string; fileName: string; sha256: string }> {
+  const report = await repo.getReport(reportId);
+  if (!report) throw new ReportError(404, 'not_found', 'report not found');
+  if (report.ownerOrgId !== ctx.actingOrgId) {
+    throw new ReportError(403, 'forbidden', 'no access to this report');
+  }
+  if (report.status !== 'approved' && report.status !== 'exported') {
+    throw new ReportError(409, 'not_exportable', 'handoff packs are generated from approved or exported reports');
+  }
+  if (!report.payload) {
+    throw new ReportError(409, 'no_payload', 'report has no payload to package');
+  }
+  const payload = report.payload as ChronicLeakPayload;
+
+  const workbook = await buildChronicLeakWorkbook(payload);
+  const evidence: EvidenceRow[] = [
+    {
+      entityType: 'compliance_report',
+      entityId: reportId,
+      sha256: report.payloadHash ?? canonicalHash(report.payload),
+      detail: 'payload hash frozen at approval',
+    },
+  ];
+  for (const appliance of payload.appliances) {
+    const stored = await repo.getAppliance(appliance.uniqueDescription);
+    if (!stored) continue;
+    for (const event of await repo.listEventsForAppliance(stored.id)) {
+      evidence.push({
+        entityType: 'service_event',
+        entityId: event.id,
+        sha256: canonicalHash(event),
+        detail: `${event.event_type} on ${event.occurred_at.slice(0, 10)} (appliance ${stored.unique_description ?? stored.id})`,
+      });
+    }
+  }
+
+  const pack = buildHandoffPack({
+    payload,
+    workbook,
+    evidence,
+    attachments: [],
+    cdxOrganizationId: null,
+  });
+
+  const sha256 = sha256Hex(Buffer.from(pack.zip));
+  const fileId = randomUUID();
+  const fileName = `hawk-handoff-pack-${report.reportingYear}-${reportId.slice(0, 8)}.zip`;
+  const fileRecord: FileRecord = {
+    id: fileId,
+    ownerOrgId: report.ownerOrgId,
+    kind: 'report_attachment',
+    storageKey: `orgs/${report.ownerOrgId}/reports/${reportId}/${fileId}.zip`,
+    sha256,
+    mimeType: 'application/zip',
+    sizeBytes: pack.zip.length,
+    status: 'available',
+    capturedAt: null,
+    uploadedAt: new Date().toISOString(),
+    capturedBy: ctx.userId,
+  };
+  await repo.insertFileRecord(fileRecord);
+  await storage.store(fileRecord, Buffer.from(pack.zip));
+  await repo.appendAudit({
+    ownerOrgId: report.ownerOrgId,
+    actorUserId: ctx.userId,
+    actorOrgId: ctx.actingOrgId,
+    action: 'report_handoff_pack_created',
+    entityType: 'compliance_report',
+    entityId: reportId,
+    details: { file_id: fileId, sha256, entries: pack.entries.length },
+  });
+  return { report: (await repo.getReport(reportId))!, fileId, fileName, sha256 };
+}
+
 export async function recordSubmission(
   repo: Repo,
   ctx: AuthContext,
   reportId: string,
-  submission: { submission_id: string; submitted_by: string; submitted_at: string; confirmation_url?: string },
+  submission: {
+    submission_id: string;
+    submitted_by: string;
+    submitted_at: string;
+    confirmation_url?: string;
+    confirmation_file_id?: string;
+  },
 ): Promise<ReportRecord> {
   const report = await repo.getReport(reportId);
   if (!report) throw new ReportError(404, 'not_found', 'report not found');
@@ -360,6 +452,49 @@ export async function recordSubmission(
     entityType: 'compliance_report',
     entityId: reportId,
     details: { submission_id: submission.submission_id },
+  });
+  return (await repo.getReport(reportId))!;
+}
+
+/**
+ * Records the optional HAWK confirmation download (§8.2: "an optional
+ * confirmation download"): a file of kind hawk_confirmation (screenshot or
+ * PDF from CDX Submission History) linked to the submitted report.
+ */
+export async function attachSubmissionConfirmation(
+  repo: Repo,
+  ctx: AuthContext,
+  reportId: string,
+  fileId: string,
+): Promise<ReportRecord> {
+  const report = await repo.getReport(reportId);
+  if (!report) throw new ReportError(404, 'not_found', 'report not found');
+  if (report.ownerOrgId !== ctx.actingOrgId) {
+    throw new ReportError(403, 'forbidden', 'no access to this report');
+  }
+  if (report.status !== 'submitted') {
+    throw new ReportError(409, 'not_submitted', 'confirmations attach to submitted reports');
+  }
+  const file = await repo.getFileRecord(fileId);
+  if (!file || file.ownerOrgId !== report.ownerOrgId) {
+    throw new ReportError(404, 'file_not_found', 'confirmation file not found');
+  }
+  if (file.kind !== 'hawk_confirmation') {
+    throw new ReportError(422, 'wrong_file_kind', 'confirmation must be a hawk_confirmation file');
+  }
+  const submission = {
+    ...((report.hawkSubmission as Record<string, unknown>) ?? {}),
+    confirmation_file_id: fileId,
+  };
+  await repo.updateReport(reportId, { hawkSubmission: submission });
+  await repo.appendAudit({
+    ownerOrgId: report.ownerOrgId,
+    actorUserId: ctx.userId,
+    actorOrgId: ctx.actingOrgId,
+    action: 'report_submission_confirmation_attached',
+    entityType: 'compliance_report',
+    entityId: reportId,
+    details: { file_id: fileId },
   });
   return (await repo.getReport(reportId))!;
 }

@@ -1,0 +1,20 @@
+name: template-watch
+
+# EX-7 (spec §8.5): weekly check that EPA's template files have not changed
+# upstream. A failure alerts the team to review and re-vendor the template.
+
+on:
+  schedule:
+    - cron: '0 14 * * 1' # Mondays 14:00 UTC
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Compare vendored EPA template against upstream (by hash)
+        run: node packages/reports/scripts/check-epa-template.mjs

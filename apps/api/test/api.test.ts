@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { unzipSync } from 'fflate';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
@@ -784,6 +785,35 @@ describe('Phase 1 relationships and report lifecycle', () => {
       'Acme Cold Storage',
     );
 
+    // HAWK handoff pack (spec §8.4), generated at export time.
+    const pack = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/handoff-pack`,
+      headers: ownerHeaders,
+    });
+    const packBody = pack.json() as {
+      file_id: string;
+      file_name: string;
+      sha256: string;
+      download_url: string;
+    };
+    expect(pack.statusCode).toBe(200);
+    expect(packBody.file_name).toMatch(/hawk-handoff-pack-2026-.*\.zip$/);
+    const packDownload = await fastify.inject({
+      method: 'GET',
+      url: packBody.download_url,
+      headers: ownerHeaders,
+    });
+    expect(packDownload.statusCode).toBe(200);
+    expect(packDownload.headers['content-type']).toContain('application/zip');
+    expect(ch('sha256').update(packDownload.rawPayload).digest('hex')).toBe(packBody.sha256);
+    const unzipped = unzipSync(new Uint8Array(packDownload.rawPayload));
+    expect(Object.keys(unzipped)).toContain('submission-checklist.pdf');
+    expect(Object.keys(unzipped)).toContain('copy-sheet.csv');
+    expect(Object.keys(unzipped)).toContain('evidence-index.csv');
+    expect(Object.keys(unzipped).some((n) => n.startsWith('Chronic_Leak_Report_'))).toBe(true);
+    expect(Buffer.from(unzipped['copy-sheet.csv']!).toString('utf8')).toContain('Acme Cold Storage');
+
     const submitted = await fastify.inject({
       method: 'POST',
       url: `/v1/reports/${reportId}/submission`,
@@ -795,6 +825,47 @@ describe('Phase 1 relationships and report lifecycle', () => {
     };
     expect(submittedBody.report.status).toBe('submitted');
     expect(submittedBody.report.hawkSubmission?.submission_id).toBe('HAWK-1');
+
+    // Confirmation download (kind hawk_confirmation) attaches to the submission.
+    const confirmFileId = '01940000-0000-7000-8000-00000000fa01';
+    const confirmRegister = await fastify.inject({
+      method: 'POST',
+      url: '/v1/mutations',
+      headers: ownerHeaders,
+      payload: {
+        mutations: [
+          {
+            client_mutation_id: '01940000-0000-7000-8000-00000000fb01',
+            type: 'register_file',
+            payload: {
+              file: {
+                id: confirmFileId,
+                kind: 'hawk_confirmation',
+                sha256: 'c'.repeat(64),
+                mime_type: 'application/pdf',
+                size_bytes: 4,
+              },
+            },
+            device_id: '01940000-0000-7000-8000-00000000fc01',
+            client_created_at: nowIso(0),
+            schema_version: 1,
+          },
+        ],
+      },
+    });
+    expect(confirmRegister.statusCode).toBe(200);
+    const confirmation = await fastify.inject({
+      method: 'POST',
+      url: `/v1/reports/${reportId}/confirmation`,
+      headers: ownerHeaders,
+      payload: { file_id: confirmFileId },
+    });
+    const confirmationBody = confirmation.json() as {
+      report: { hawkSubmission: { confirmation_file_id?: string } | null };
+    };
+    expect(confirmation.statusCode).toBe(200);
+    expect(confirmationBody.report.hawkSubmission?.confirmation_file_id).toBe(confirmFileId);
+
     await fastify.close();
   });
 });

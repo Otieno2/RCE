@@ -68,3 +68,17 @@ is acceptable.
   `plan_active`) yields U='Y' and V = the rules-derived completion deadline.
 - If EPA revises the form, replace the vendored template, re-run the workbook
   tests, and update `templates/PROVENANCE.md`.
+- EX-5 implemented (2026-12-08): a CI structural diff fills the template with
+  fixture data and asserts the generated workbook preserves sheet order, the
+  populated cell grid, tables, and media byte-for-byte, with value changes
+  only in the field map's writable cells (see
+  `packages/reports/test/templateStructuralDiff.test.ts`). Because ExcelJS
+  re-serializes parts, the diff is semantic rather than byte-level.
+- EX-7 implemented (2026-12-08): a weekly `template-watch` GitHub workflow
+  (`node packages/reports/scripts/check-epa-template.mjs`) hashes EPA's
+  upstream file against the vendored template and fails on change.
+- EX-8 (Object Lock) applies at the S3 storage layer; the local disk adapter
+  stores the payload hash alongside every generated file.
+- EX-6 remains a human process step: before the first real submission, a
+  person uploads a generated workbook through HAWK and records the date and
+  result in `templates/PROVENANCE.md`.

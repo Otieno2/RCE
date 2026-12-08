@@ -5,6 +5,7 @@
     "@rce/rules": "workspace:*",
     "exceljs": "^4.4.0",
     "fastify": "^5.2.1",
+    "fflate": "^0.8.4",
     "postgres": "^3.4.5",
     "zod": "^3.24.1"
   },

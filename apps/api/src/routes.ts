@@ -6,7 +6,9 @@ import { auditCsv } from './auditCsv.js';
 import { MutationProcessor } from './mutations.js';
 import {
   approveReport,
+  attachSubmissionConfirmation,
   createChronicLeakDraft,
+  createHandoffPack,
   editReportNarratives,
   exportReport,
   getReportWithIssues,
@@ -232,6 +234,23 @@ export function buildApp(
     }
   });
 
+  fastify.post('/v1/reports/:id/handoff-pack', async (request, reply) => {
+    const ctx = auth(request);
+    const { id } = request.params as { id: string };
+    try {
+      const { report, fileId, fileName, sha256 } = await createHandoffPack(repo, ctx, id, store);
+      return {
+        report,
+        file_id: fileId,
+        file_name: fileName,
+        sha256,
+        download_url: `/v1/files/${fileId}/content`,
+      };
+    } catch (err) {
+      throw reportError(err);
+    }
+  });
+
   fastify.post('/v1/reports/:id/submission', async (request, reply) => {
     const ctx = auth(request);
     const { id } = request.params as { id: string };
@@ -240,11 +259,12 @@ export function buildApp(
       submitted_by?: string;
       submitted_at?: string;
       confirmation_url?: string;
+      confirmation_file_id?: string;
     } | null;
     if (!body?.submission_id || !body.submitted_by || !body.submitted_at) {
       return reply
         .status(400)
-        .send({ error: 'body must be { submission_id, submitted_by, submitted_at, confirmation_url? }' });
+        .send({ error: 'body must be { submission_id, submitted_by, submitted_at, confirmation_url?, confirmation_file_id? }' });
     }
     try {
       return {
@@ -253,8 +273,23 @@ export function buildApp(
           submitted_by: body.submitted_by,
           submitted_at: body.submitted_at,
           ...(body.confirmation_url ? { confirmation_url: body.confirmation_url } : {}),
+          ...(body.confirmation_file_id ? { confirmation_file_id: body.confirmation_file_id } : {}),
         }),
       };
+    } catch (err) {
+      throw reportError(err);
+    }
+  });
+
+  fastify.post('/v1/reports/:id/confirmation', async (request, reply) => {
+    const ctx = auth(request);
+    const { id } = request.params as { id: string };
+    const body = request.body as { file_id?: string } | null;
+    if (!body?.file_id) {
+      return reply.status(400).send({ error: 'body must be { file_id }' });
+    }
+    try {
+      return { report: await attachSubmissionConfirmation(repo, ctx, id, body.file_id) };
     } catch (err) {
       throw reportError(err);
     }

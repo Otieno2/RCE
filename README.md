@@ -33,6 +33,8 @@ docs/            ADRs and the VERIFY register
 | Sync engine (`@rce/sync`) | Reference implementation (custom outbox; see ADR-0001) |
 | Owner portal (`apps/web`) | Working MVP — dashboard, sites/appliances, appliance timeline, report lifecycle, contractor relationships |
 | Report export (EPA workbook) | Done — official EPA form #3520-36 vendored and filled via ExcelJS (ADR-0002; see known limits there) |
+| HAWK handoff pack (§8.4) | Done — ZIP at export: workbook, submission-checklist PDF, copy sheet (manual keying fallback), evidence index with hashes, CDX/help-desk links; submission outcome + confirmation download recorded on the report |
+| Template governance (EX-5/EX-7) | Done — CI structural diff (cells/rows/tables/media preserved; only field-map cells change) and a weekly `template-watch` job comparing the vendored form against EPA upstream by hash |
 | Field app (`apps/mobile`) | Working MVP — offline capture (events + OCR nameplate onboarding) over the durable outbox, sync banner, queue with needs-attention resubmit (Expo Router; camera/ML Kit integration pending) |
 | OCR (`@rce/ocr`) | Field parsers done — labeled/positional nameplate parsing, unit conversion (kg→lb per EPA), per-circuit charges, confidence + cloud-fallback merge; quality gate (90% / 200 plates) still to run |
 | EPA submission (HAWK) | Placeholder — submission records stored, no external integration |
@@ -120,8 +122,10 @@ RCE_PG_INTEGRATION=1 pnpm --filter @rce/api exec vitest run test/pg.integration.
    presign + `register_file`, background sync scheduling.
 2. OCR rollout: run the §4.5 quality gate (≥90% exact match on a 200-plate
    test set) before enabling OCR by default.
-3. HAWK submission flow: upload exported EPA workbooks through EPA's HAWK
-   platform and record confirmations (submission records already stored).
+3. HAWK in practice: the handoff pack, checklist, and submission/confirmation
+   records are built — remaining is the human process step (EX-6: a person
+   uploads a generated workbook through HAWK once to confirm it validates) and
+   optional handoff-pack attachments (plan documents) in the API.
 4. Device harness (`@rce/devices`): productize the device preview path beyond the
    golden fixtures.
 5. Infra: container images, environment promotion, Sentry wiring.
