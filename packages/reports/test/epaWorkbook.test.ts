@@ -39,8 +39,8 @@ function addEvent(id: string, occurredAt: string, lbs: number): LedgerEvent {
   });
 }
 
-function buildPayload() {
-  return buildChronicLeakPayload({
+function buildPayloadInput(): Parameters<typeof buildChronicLeakPayload>[0] {
+  return {
     org: {
       name: 'Acme Cold Storage Inc',
       contactName: 'Dana Ruiz',
@@ -73,6 +73,36 @@ function buildPayload() {
     refrigerantLookup: (code: string) => ({ code }),
     ruleset,
     year: 2026,
+  };
+}
+
+function buildPayload() {
+  return buildChronicLeakPayload(buildPayloadInput());
+}
+
+function buildPayloadWithPlanEvents() {
+  return buildChronicLeakPayload({
+    ...buildPayloadInput(),
+    eventsByApplianceId: new Map<string, LedgerEvent[]>([
+      [
+        APPLIANCE_ID,
+        [
+          addEvent('01940000-0000-7000-8000-00000000f001', '2026-02-01T00:00:00.000Z', 50),
+          ledgerEventSchema.parse({
+            id: '01940000-0000-7000-8000-00000000f002',
+            event_type: 'leak_repair',
+            occurred_at: '2026-03-01T00:00:00.000Z',
+            payload: { elect_plan: true },
+          }),
+          ledgerEventSchema.parse({
+            id: '01940000-0000-7000-8000-00000000f003',
+            event_type: 'note',
+            occurred_at: '2026-03-15T00:00:00.000Z',
+            payload: { plan_date: '2026-03-15T00:00:00.000Z' },
+          }),
+        ],
+      ],
+    ]),
   });
 }
 
@@ -135,6 +165,23 @@ describe('EPA chronic leak workbook (form 3520-36)', () => {
     // Third addition slot must remain empty.
     expect(leaking.getCell('L14').value).toBeNull();
     expect(leaking.getCell('M14').value).toBeNull();
+    // No plan on file for the default fixture: column U 'N', column V blank.
+    expect(leaking.getCell('U14').value).toBe('N');
+    expect(leaking.getCell('V14').value).toBeNull();
+  });
+
+  it('fills columns U and V when a retrofit plan is on file', async () => {
+    const withPlan = buildPayloadWithPlanEvents();
+    const bytes = await buildChronicLeakWorkbook(withPlan);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(bytes as unknown as Parameters<typeof wb.xlsx.load>[0]);
+    const leaking = wb.getWorksheet('Leaking Appliances')!;
+    expect(leaking.getCell('U14').value).toBe('Y');
+    const completion = leaking.getCell('V14').value as Date;
+    expect(completion).toBeInstanceOf(Date);
+    expect(completion.getUTCFullYear()).toBe(2027);
+    expect(completion.getUTCMonth()).toBe(2);
+    expect(completion.getUTCDate()).toBe(15);
   });
 
   it('fills section 4 narratives and preserves the EPA form structure', async () => {

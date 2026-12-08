@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { MUTATION_TYPES, type SyncClient } from './client.js';
+import { uuidv7 } from './uuid.js';
 
 export type OutboxStatus = 'saved' | 'syncing' | 'synced' | 'needs_attention';
 
@@ -99,7 +99,7 @@ export class OutboxSyncEngine {
 
   async enqueue(type: OutboxRecord['type'], payload: unknown, deviceId?: string): Promise<OutboxRecord> {
     const record: OutboxRecord = {
-      client_mutation_id: randomUUID(),
+      client_mutation_id: uuidv7(),
       type,
       payload,
       device_id: deviceId ?? 'unknown-device',

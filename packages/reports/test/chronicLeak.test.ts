@@ -154,6 +154,39 @@ describe('buildChronicLeakPayload', () => {
     );
     expect(payload.appliances).toHaveLength(0);
   });
+
+  it('derives column U/V plan state from a filed retrofit plan (plan_active)', () => {
+    const planEvents: LedgerEvent[] = [
+      addEvent('01940000-0000-7000-8000-00000000f001', '2026-02-01T00:00:00.000Z', 50),
+      ledgerEventSchema.parse({
+        id: '01940000-0000-7000-8000-00000000f002',
+        event_type: 'leak_repair',
+        occurred_at: '2026-03-01T00:00:00.000Z',
+        payload: { elect_plan: true },
+      }),
+      ledgerEventSchema.parse({
+        id: '01940000-0000-7000-8000-00000000f003',
+        event_type: 'note',
+        occurred_at: '2026-03-15T00:00:00.000Z',
+        payload: { plan_date: '2026-03-15T00:00:00.000Z' },
+      }),
+    ];
+    const payload = buildChronicLeakPayload(
+      buildExtra({ eventsByApplianceId: new Map([[APPLIANCE_ID, planEvents]]) }),
+    );
+    expect(payload.appliances).toHaveLength(1);
+    const a = payload.appliances[0]!;
+    expect(a.retrofitPlan).toBe('Y');
+    // plan_date 2026-03-15 + completion_years 1 (365 days).
+    expect(a.anticipatedCompletionOn).toBe('2027-03-15');
+  });
+
+  it('reports retrofitPlan N when no plan has been filed', () => {
+    const payload = buildChronicLeakPayload(buildExtra());
+    const a = payload.appliances[0]!;
+    expect(a.retrofitPlan).toBe('N');
+    expect(a.anticipatedCompletionOn).toBeNull();
+  });
 });
 
 describe('validateChronicLeakPayload', () => {

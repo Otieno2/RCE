@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "types": [],
+    "paths": {
+      "@rce/domain": ["../../packages/domain/src/index.ts"],
+      "@rce/rules": ["../../packages/rules/src/index.ts"],
+      "@rce/sync": ["../../packages/sync/src/index.ts"],
+      "@rce/ocr": ["../../packages/ocr/src/index.ts"]
+    }
+  },
+  "include": ["app", "lib"]
+}

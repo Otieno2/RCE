@@ -31,6 +31,10 @@ export type ReportAppliance = {
   annualLossPct: string;
   additions: ReportAddition[];
   lastFollowupTestOn: string | null;
+  /** EPA form column U: whether a retrofit/retirement plan is on file for the appliance. */
+  retrofitPlan: 'Y' | 'N';
+  /** EPA form column V: anticipated retrofit/retirement completion date (plan due date). */
+  anticipatedCompletionOn: string | null;
   causeOfLoss: string;
   repairActions: string;
 };
@@ -129,6 +133,16 @@ export function buildChronicLeakPayload(input: ChronicLeakBuildInput): ChronicLe
       }
     }
 
+    // Retrofit/retirement plan state is server-owned derived data: a plan
+    // exists once a leak event has a plan_date (status plan_active), and the
+    // anticipated completion date is the completion deadline the rules
+    // engine derived from the plan filing.
+    const planStates = determination.leakEvents.filter((le) => le.plan_date !== undefined);
+    const completionDates = planStates
+      .map((le) => le.completion_due_on)
+      .filter((d): d is string => d !== undefined)
+      .sort();
+
     const refrigerant = input.refrigerantLookup(appliance.refrigerant_code);
     const components = refrigerant?.components
       ?.map((c) => `${c.code} ${c.pct}%`)
@@ -147,6 +161,9 @@ export function buildChronicLeakPayload(input: ChronicLeakBuildInput): ChronicLe
         lbs: formatLbs(e.quantity_lbs as number),
       })),
       lastFollowupTestOn: lastFollowup ? dateOnly(lastFollowup) : null,
+      retrofitPlan: planStates.length > 0 ? 'Y' : 'N',
+      anticipatedCompletionOn:
+        completionDates.length > 0 ? dateOnly(completionDates.at(-1) as string) : null,
       causeOfLoss: input.causeOfLossByApplianceId.get(appliance.id) ?? '',
       repairActions: input.repairActionsByApplianceId.get(appliance.id) ?? '',
     });

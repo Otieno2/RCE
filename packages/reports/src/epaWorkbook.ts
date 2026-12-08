@@ -130,6 +130,13 @@ export async function buildChronicLeakWorkbook(
       const followup = asDate(appliance.lastFollowupTestOn);
       if (followup) leaking.getCell(`T${row}`).value = followup;
     }
+    // Columns U (retrofit/retirement plan Y/N) and V (anticipated completion
+    // date) come from the server-owned plan state on the leak events.
+    leaking.getCell(`U${row}`).value = appliance.retrofitPlan;
+    if (appliance.retrofitPlan === 'Y' && appliance.anticipatedCompletionOn) {
+      const completion = asDate(appliance.anticipatedCompletionOn);
+      if (completion) leaking.getCell(`V${row}`).value = completion;
+    }
   });
 
   // Section 4: Cause of Refrigerant Loss and Repair Actions Taken. The

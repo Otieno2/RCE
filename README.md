@@ -33,8 +33,8 @@ docs/            ADRs and the VERIFY register
 | Sync engine (`@rce/sync`) | Reference implementation (custom outbox; see ADR-0001) |
 | Owner portal (`apps/web`) | Working MVP — dashboard, sites/appliances, appliance timeline, report lifecycle, contractor relationships |
 | Report export (EPA workbook) | Done — official EPA form #3520-36 vendored and filled via ExcelJS (ADR-0002; see known limits there) |
-| Field app (`apps/mobile`) | Scaffold only |
-| OCR (`@rce/ocr`) | Stub — nameplate extraction pending |
+| Field app (`apps/mobile`) | Working MVP — offline capture (events + OCR nameplate onboarding) over the durable outbox, sync banner, queue with needs-attention resubmit (Expo Router; camera/ML Kit integration pending) |
+| OCR (`@rce/ocr`) | Field parsers done — labeled/positional nameplate parsing, unit conversion (kg→lb per EPA), per-circuit charges, confidence + cloud-fallback merge; quality gate (90% / 200 plates) still to run |
 | EPA submission (HAWK) | Placeholder — submission records stored, no external integration |
 
 ## Develop
@@ -115,10 +115,11 @@ RCE_PG_INTEGRATION=1 pnpm --filter @rce/api exec vitest run test/pg.integration.
 
 ## Remaining work
 
-1. Field app (`apps/mobile`): offline-first event logging over the outbox sync
-   client, appliance onboarding, repair/verification capture, photo uploads.
-2. OCR: nameplate photo → refrigerant/charge extraction with the
-   `ocrChargeUnconfirmed` confirmation flow.
+1. Field app polish: guided camera capture with real ML Kit text (the
+   `@rce/ocr` parsers are wired and tested), photo/file uploads through
+   presign + `register_file`, background sync scheduling.
+2. OCR rollout: run the §4.5 quality gate (≥90% exact match on a 200-plate
+   test set) before enabling OCR by default.
 3. HAWK submission flow: upload exported EPA workbooks through EPA's HAWK
    platform and record confirmations (submission records already stored).
 4. Device harness (`@rce/devices`): productize the device preview path beyond the

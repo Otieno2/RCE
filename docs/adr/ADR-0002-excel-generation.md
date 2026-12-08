@@ -62,8 +62,9 @@ is acceptable.
   `report.exportFileId`, and returns a download URL.
 - `GET /v1/files/:id/content` serves stored bytes (exports today; repair photos
   and attachments later).
-- Section 3 column U ("Has a retrofit or retirement plan been developed?") is
-  left blank: plan state lives in `retrofit_plans` and is not yet part of the
-  report payload. Track before the first real submission.
+- Section 3 columns U ("Has a retrofit or retirement plan been developed?") and
+  V (anticipated completion date) are filled (2026-12-08): plan state is
+  server-owned derived data — a leak event with a filed `plan_date` (status
+  `plan_active`) yields U='Y' and V = the rules-derived completion deadline.
 - If EPA revises the form, replace the vendored template, re-run the workbook
   tests, and update `templates/PROVENANCE.md`.

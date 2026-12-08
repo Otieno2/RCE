@@ -7,14 +7,22 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "test": "echo no tests yet"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo 'no device tests yet — logic lives in @rce/sync and @rce/ocr'"
   },
   "dependencies": {
     "@rce/domain": "workspace:*",
+    "@rce/ocr": "workspace:*",
     "@rce/rules": "workspace:*",
+    "@rce/sync": "workspace:*",
     "expo": "~52.0.20",
+    "expo-file-system": "~18.0.11",
     "expo-router": "~4.0.15",
     "react": "18.3.1",
     "react-native": "0.76.5"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "typescript": "^5.7.2"
   }
 }
